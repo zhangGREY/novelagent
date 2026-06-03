@@ -1,11 +1,11 @@
-import { FastifyInstance } from 'fastify'
-import { characterGenerator } from '../services/CharacterGenerator'
+﻿import { FastifyInstance } from 'fastify'
+import { orchestrator } from '../services/NovelOrchestrator'
 import { characterRepository } from '../repositories/CharacterRepository'
 
 export async function characterRoutes(server: FastifyInstance) {
   server.post('/projects/:id/characters/generate', async (request) => {
     const { id } = request.params as { id: string }
-    await characterGenerator.generate(id)
+    await orchestrator.generateCharacters(id)
     const characters = await characterRepository.findByProjectId(id)
     return { success: true, data: characters }
   })

@@ -1,16 +1,14 @@
-import { FastifyInstance } from 'fastify'
-import { chapterGenerator } from '../services/ChapterGenerator'
-import { reviewGenerator } from '../services/ReviewGenerator'
-import { polishGenerator } from '../services/PolishGenerator'
+﻿import { FastifyInstance } from 'fastify'
+import { orchestrator } from '../services/NovelOrchestrator'
 import { chapterRepository } from '../repositories/ChapterRepository'
-import { projectRepository } from '../repositories/ProjectRepository'
+import { reviewRepository } from '../repositories/ReviewRepository'
 
 export async function chapterRoutes(server: FastifyInstance) {
   server.post('/projects/:id/chapters/generate', async (request) => {
     const { id } = request.params as { id: string }
     const body = request.body as { chapterNo?: number }
     const chapterNo = body.chapterNo || 1
-    await chapterGenerator.generate(id, chapterNo)
+    await orchestrator.generateChapter(id, chapterNo)
     const chapter = await chapterRepository.findByProjectAndNo(id, chapterNo)
     return { success: true, data: chapter }
   })
@@ -29,25 +27,25 @@ export async function chapterRoutes(server: FastifyInstance) {
 
   server.post('/projects/:id/chapters/:chapterNo/review', async (request) => {
     const { id, chapterNo } = request.params as { id: string; chapterNo: string }
-    await reviewGenerator.generate(id, parseInt(chapterNo))
-    return { success: true, data: { reviewed: true } }
+    const no = parseInt(chapterNo)
+    await orchestrator.reviewChapter(id, no)
+    const chapter = await chapterRepository.findByProjectAndNo(id, no)
+    const review = chapter ? await reviewRepository.findByChapterId(chapter.id) : null
+    return { success: true, data: { reviewed: true, review } }
   })
 
   server.post('/projects/:id/chapters/:chapterNo/polish', async (request) => {
     const { id, chapterNo } = request.params as { id: string; chapterNo: string }
-    await polishGenerator.generate(id, parseInt(chapterNo))
-    const chapter = await chapterRepository.findByProjectAndNo(id, parseInt(chapterNo))
+    const no = parseInt(chapterNo)
+    await orchestrator.polishChapter(id, no)
+    const chapter = await chapterRepository.findByProjectAndNo(id, no)
     return { success: true, data: chapter }
   })
 
   server.post('/projects/:id/chapters/:chapterNo/accept', async (request) => {
     const { id, chapterNo } = request.params as { id: string; chapterNo: string }
     const no = parseInt(chapterNo)
-    const chapter = await chapterRepository.findByProjectAndNo(id, no)
-    if (chapter?.polishedContent) {
-      await chapterRepository.update(id, no, { finalContent: chapter.polishedContent, status: 'FINAL' })
-    }
-    await projectRepository.updateStatus(id, 'READY_FOR_NEXT_CHAPTER', 'READY_FOR_NEXT_CHAPTER')
+    await orchestrator.acceptChapter(id, no)
     return { success: true }
   })
 }

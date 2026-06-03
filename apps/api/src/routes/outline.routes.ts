@@ -1,11 +1,11 @@
-import { FastifyInstance } from 'fastify'
-import { outlineGenerator } from '../services/OutlineGenerator'
+﻿import { FastifyInstance } from 'fastify'
+import { orchestrator } from '../services/NovelOrchestrator'
 import { outlineRepository } from '../repositories/OutlineRepository'
 
 export async function outlineRoutes(server: FastifyInstance) {
   server.post('/projects/:id/outlines/generate', async (request) => {
     const { id } = request.params as { id: string }
-    await outlineGenerator.generate(id)
+    await orchestrator.generateOutline(id)
     const outlines = await outlineRepository.findByProjectId(id)
     return { success: true, data: outlines }
   })
