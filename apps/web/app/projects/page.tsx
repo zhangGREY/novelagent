@@ -1,4 +1,4 @@
-"use client"
+﻿"use client"
 
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
@@ -81,7 +81,10 @@ export default function ProjectsPage() {
   return (
     <div className="max-w-5xl mx-auto p-6 space-y-6">
       <div className="flex items-center justify-between">
+        <div className="flex items-center gap-3">
         <h1 className="text-2xl font-bold">我的项目</h1>
+        <a href="/settings" className="text-sm text-slate-400 hover:text-slate-200">设置</a>
+      </div>
         <button onClick={() => router.push("/")} className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-sm font-medium transition">
           新建项目
         </button>

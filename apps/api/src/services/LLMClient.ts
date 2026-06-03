@@ -1,6 +1,7 @@
 import { logger } from '../utils/logger'
 import { LLMGenerateInput, LLMGenerateOutput } from '@novel-agent/shared'
 import { withRetry } from '../utils/retry'
+import { llmConfigStore } from './LLMConfigStore'
 
 const MOCK_RESPONSES: Record<string, string> = {
   concept: JSON.stringify({ concepts: [
@@ -28,18 +29,13 @@ const MOCK_RESPONSES: Record<string, string> = {
 }
 
 class LLMClient {
-  private provider: string
-  private defaultModel: string
-  constructor() {
-    this.provider = process.env.LLM_PROVIDER || 'mock'
-    this.defaultModel = process.env.LLM_MODEL || 'mock-model'
-  }
   async generate(input: LLMGenerateInput): Promise<LLMGenerateOutput> {
     const startTime = Date.now()
-    if (this.provider === 'mock') return this.mockGenerate(input, startTime)
+    const config = llmConfigStore.getConfig()
+    if (config.provider === 'mock') return this.mockGenerate(input, startTime)
     return withRetry(async () => {
-      if (this.provider === 'openai') return this.openaiGenerate(input, startTime)
-      throw new Error('Unknown LLM provider: ' + this.provider)
+      if (config.provider === 'openai') return this.openaiGenerate(input, startTime)
+      throw new Error('Unknown LLM provider: ' + config.provider)
     }, 1, 1000)
   }
   private async mockGenerate(input: LLMGenerateInput, startTime: number): Promise<LLMGenerateOutput> {
@@ -48,9 +44,10 @@ class LLMClient {
     return { rawText: mockResponse, modelName: 'mock-model', provider: 'mock', durationMs: Date.now() - startTime }
   }
   private async openaiGenerate(input: LLMGenerateInput, startTime: number): Promise<LLMGenerateOutput> {
-    const apiKey = process.env.OPENAI_API_KEY
-    const baseUrl = process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1'
-    const model = input.model || this.defaultModel
+    const config = llmConfigStore.getConfig()
+    const apiKey = config.apiKey
+    const baseUrl = config.baseUrl
+    const model = input.model || config.model
     if (!apiKey) throw new Error('OPENAI_API_KEY is not set')
     const response = await fetch(baseUrl + '/chat/completions', {
       method: 'POST',
