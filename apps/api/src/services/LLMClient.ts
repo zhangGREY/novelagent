@@ -55,7 +55,7 @@ class LLMClient {
     const response = await fetch(baseUrl + '/chat/completions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey },
-      body: JSON.stringify({ model, messages: [{ role: 'user', content: input.prompt }], temperature: input.temperature ?? 0.7 }),
+      body: JSON.stringify({ model, messages: [{ role: 'user', content: input.prompt }], temperature: input.temperature ?? 0.7, max_tokens: 16384 }),
     })
     if (!response.ok) throw new Error('OpenAI API error: ' + response.status + ' ' + await response.text())
     const data = await response.json()

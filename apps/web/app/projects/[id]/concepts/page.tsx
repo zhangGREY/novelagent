@@ -16,7 +16,7 @@ export default function ConceptsPage() {
 
   const loadConcepts = async () => {
     try { const data = await api.getConstraints(id); setConcepts(data as any[]) } catch {}
-    try { const c = await (await fetch(http://localhost:3001/api/projects//concepts)).json(); setConcepts(c.data || []) } catch {}
+    try { const c = await (await fetch(`http://localhost:3001/api/projects/${id}/concepts`)).json(); setConcepts(c.data || []) } catch {}
   }
 
   useEffect(() => { loadConcepts() }, [id])
@@ -24,7 +24,7 @@ export default function ConceptsPage() {
   const handleGenerate = async () => {
     setGenerating(true); setError("")
     try {
-      const res = await fetch(http://localhost:3001/api/projects//concepts/generate, { method: 'POST' })
+      const res = await fetch(`http://localhost:3001/api/projects/${id}/concepts/generate`, { method: 'POST' })
       const data = await res.json()
       if (data.success) { await loadConcepts() } else { setError(data.error?.message || "生成失败") }
     } catch (e: any) { setError(e.message) }
@@ -33,14 +33,14 @@ export default function ConceptsPage() {
 
   const handleSelect = async (conceptId: string) => {
     try {
-      const res = await fetch(http://localhost:3001/api/projects//concepts//select, { method: 'POST' })
+      const res = await fetch(`http://localhost:3001/api/projects/${id}/concepts/${conceptId}/select`, { method: 'POST' })
       const data = await res.json()
-      if (data.success) router.push(/projects//outline)
+      if (data.success) router.push(`/projects/${id}/outline`)
     } catch {}
   }
 
   const handleAddConstraint = async (content: string) => {
-    await fetch(http://localhost:3001/api/projects//constraints, {
+    await fetch(`http://localhost:3001/api/projects/${id}/constraints`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ constraintType: 'style', content }),
     })
@@ -50,7 +50,7 @@ export default function ConceptsPage() {
     <div className="max-w-4xl mx-auto p-6 space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">选择创意方案</h1>
-        <button onClick={() => router.push(/projects/)} className="text-sm text-slate-400 hover:text-slate-200">返回项目</button>
+        <button onClick={() => router.push(`/projects/`)} className="text-sm text-slate-400 hover:text-slate-200">返回项目</button>
       </div>
 
       {concepts.length === 0 && !generating && (

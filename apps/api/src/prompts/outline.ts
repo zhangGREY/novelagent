@@ -1,7 +1,6 @@
 import { promptService } from '../services/PromptService'
 
-promptService.registerTemplate('outline', `你是商业网文大纲策划。请基于项目、创意、世界观、人物卡，生成前30章大纲。
-
+promptService.registerTemplate('outline', `你是商业网文大纲策划。请基于项目、创意、世界观、人物卡，生成前10章大纲。
 项目：{{project}}
 
 已选创意：
@@ -13,10 +12,9 @@ promptService.registerTemplate('outline', `你是商业网文大纲策划。请�
 人物卡：
 {{characters}}
 
-用户约束：
-{{constraints}}
+用户约束：{{constraints}}
 
-要求：1.生成前30章。2.每章都要有冲突。3.每章结尾尽量有钩子。4.前3章必须完成开篇吸引、压迫、觉醒或关键转折。5.前10章必须形成明确爽点。6.不要平铺直叙。7.输出合法JSON。
+要求：1.生成前10章 2.每章都要有冲突 3.每章结尾尽量有钩子 4.前3章必须完成开篇吸引、压迫、觉醒或关键转折 5.前10章必须形成明确爽点 6.不要平铺直叙 7.输出合法JSON 8.每章的mainEvent/conflict/hook等字段不超过50字
 
 {
   "outlines": [
