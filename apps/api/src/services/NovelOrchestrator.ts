@@ -1,110 +1,82 @@
-﻿import { conceptGenerator } from './ConceptGenerator'
+import { conceptGenerator } from './ConceptGenerator'
 import { settingGenerator } from './SettingGenerator'
 import { characterGenerator } from './CharacterGenerator'
 import { outlineGenerator } from './OutlineGenerator'
 import { chapterGenerator } from './ChapterGenerator'
 import { reviewGenerator } from './ReviewGenerator'
 import { polishGenerator } from './PolishGenerator'
+import { chapterSummaryGenerator } from './ChapterSummaryGenerator'
+import { storyEventExtractor } from './StoryEventExtractor'
+import { characterStateUpdater } from './CharacterStateUpdater'
+import { foreshadowingTracker } from './ForeshadowingTracker'
 import { projectRepository } from '../repositories/ProjectRepository'
 import { chapterRepository } from '../repositories/ChapterRepository'
 import { conceptRepository } from '../repositories/ConceptRepository'
+import { outlineRepository } from '../repositories/OutlineRepository'
 import { ProjectStateGuard } from './ProjectStateGuard'
 import { AppError, ErrorCode } from '../utils/errors'
+import { logger } from '../utils/logger'
+import { contextBuilder } from './ContextBuilder'
+import { promptService } from './PromptService'
+import { llmClient } from './LLMClient'
+import { parseAndFixJson } from '../utils/jsonParser'
+import { aiLogRepository } from '../repositories/AiGenerationLogRepository'
 
 export class NovelOrchestrator {
   async generateConcepts(projectId: string) {
     const project = await projectRepository.findById(projectId)
     if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
     ProjectStateGuard.assertProjectInStatus(project, ['INIT', 'FAILED'], 'generateConcepts')
-    try {
-      return await conceptGenerator.generate(projectId)
-    } catch (e) {
-      await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED')
-      throw e
-    }
+    try { return await conceptGenerator.generate(projectId) } catch (e) { await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED'); throw e }
   }
 
   async selectConcept(projectId: string, conceptId: string) {
     const project = await projectRepository.findById(projectId)
     if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
     ProjectStateGuard.assertProjectInStatus(project, ['CONCEPT_GENERATED'], 'selectConcept')
-    return projectRepository.update(projectId, {
-      selectedConceptId: conceptId,
-      status: 'CONCEPT_SELECTED',
-      currentStage: 'CONCEPT_SELECTED',
-    })
+    return projectRepository.update(projectId, { selectedConceptId: conceptId, status: 'CONCEPT_SELECTED', currentStage: 'CONCEPT_SELECTED' })
   }
 
   async generateSetting(projectId: string) {
     const project = await projectRepository.findById(projectId)
     if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
     ProjectStateGuard.assertProjectInStatus(project, ['CONCEPT_SELECTED'], 'generateSetting')
-    try {
-      return await settingGenerator.generate(projectId)
-    } catch (e) {
-      await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED')
-      throw e
-    }
+    try { return await settingGenerator.generate(projectId) } catch (e) { await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED'); throw e }
   }
 
   async generateCharacters(projectId: string) {
     const project = await projectRepository.findById(projectId)
     if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
     ProjectStateGuard.assertProjectInStatus(project, ['SETTING_GENERATED'], 'generateCharacters')
-    try {
-      return await characterGenerator.generate(projectId)
-    } catch (e) {
-      await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED')
-      throw e
-    }
+    try { return await characterGenerator.generate(projectId) } catch (e) { await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED'); throw e }
   }
 
   async generateOutline(projectId: string) {
     const project = await projectRepository.findById(projectId)
     if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
     ProjectStateGuard.assertProjectInStatus(project, ['CHARACTER_GENERATED'], 'generateOutline')
-    try {
-      return await outlineGenerator.generate(projectId)
-    } catch (e) {
-      await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED')
-      throw e
-    }
+    try { return await outlineGenerator.generate(projectId) } catch (e) { await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED'); throw e }
   }
 
   async generateChapter(projectId: string, chapterNo: number) {
     const project = await projectRepository.findById(projectId)
     if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
     ProjectStateGuard.assertProjectInStatus(project, ['OUTLINE_GENERATED', 'READY_FOR_NEXT_CHAPTER'], 'generateChapter')
-    try {
-      return await chapterGenerator.generate(projectId, chapterNo)
-    } catch (e) {
-      await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED')
-      throw e
-    }
+    try { return await chapterGenerator.generate(projectId, chapterNo) } catch (e) { await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED'); throw e }
   }
 
   async reviewChapter(projectId: string, chapterNo: number) {
     const project = await projectRepository.findById(projectId)
     if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
     ProjectStateGuard.assertProjectInStatus(project, ['CHAPTER_GENERATED'], 'reviewChapter')
-    try {
-      return await reviewGenerator.generate(projectId, chapterNo)
-    } catch (e) {
-      await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED')
-      throw e
-    }
+    try { return await reviewGenerator.generate(projectId, chapterNo) } catch (e) { await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED'); throw e }
   }
 
   async polishChapter(projectId: string, chapterNo: number) {
     const project = await projectRepository.findById(projectId)
     if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
     ProjectStateGuard.assertProjectInStatus(project, ['CHAPTER_REVIEWED'], 'polishChapter')
-    try {
-      return await polishGenerator.generate(projectId, chapterNo)
-    } catch (e) {
-      await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED')
-      throw e
-    }
+    try { return await polishGenerator.generate(projectId, chapterNo) } catch (e) { await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED'); throw e }
   }
 
   async acceptChapter(projectId: string, chapterNo: number) {
@@ -113,13 +85,92 @@ export class NovelOrchestrator {
     ProjectStateGuard.assertProjectInStatus(project, ['CHAPTER_POLISHED'], 'acceptChapter')
     const chapter = await chapterRepository.findByProjectAndNo(projectId, chapterNo)
     if (chapter?.polishedContent) {
-      await chapterRepository.update(projectId, chapterNo, {
-        finalContent: chapter.polishedContent,
-        status: 'FINAL',
-      })
+      await chapterRepository.update(projectId, chapterNo, { finalContent: chapter.polishedContent, status: 'FINAL' })
     }
-    await projectRepository.updateStatus(projectId, 'READY_FOR_NEXT_CHAPTER', 'READY_FOR_NEXT_CHAPTER')
+    await projectRepository.updateStatus(projectId, 'CHAPTER_POST_PROCESSING', 'CHAPTER_POST_PROCESSING')
+    try {
+      await this.postProcessAcceptedChapter(projectId, chapterNo)
+      await projectRepository.updateStatus(projectId, 'READY_FOR_NEXT_CHAPTER', 'READY_FOR_NEXT_CHAPTER')
+      await projectRepository.update(projectId, { lastAcceptedChapterNo: chapterNo })
+    } catch (e) {
+      logger.error('Post-processing failed for chapter ' + chapterNo + ': ' + String(e))
+      await projectRepository.updateStatus(projectId, 'READY_FOR_NEXT_CHAPTER', 'READY_FOR_NEXT_CHAPTER')
+    }
   }
+
+  async generateNextChapter(projectId: string) {
+    const project = await projectRepository.findById(projectId)
+    if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
+    ProjectStateGuard.assertProjectInStatus(project, ['READY_FOR_NEXT_CHAPTER'], 'generateNextChapter')
+    const chapters = await chapterRepository.findByProjectId(projectId)
+    const nextChapterNo = chapters.length > 0 ? Math.max(...chapters.map((c: any) => c.chapterNo)) + 1 : 1
+    const outline = await outlineRepository.findByChapterNo(projectId, nextChapterNo)
+    if (!outline) throw new AppError(ErrorCode.OUTLINE_NOT_FOUND, 'No outline for chapter ' + nextChapterNo, 404)
+    await projectRepository.updateStatus(projectId, 'CHAPTER_GENERATING', 'CHAPTER_GENERATING')
+    try {
+      const ctx = await contextBuilder.buildContinuationChapterContext(projectId, nextChapterNo)
+      const prompt = promptService.render('continuation_chapter', {
+        project: ctx.project.genre + '/' + ctx.project.style,
+        selectedConcept: JSON.stringify(ctx.selectedConcept),
+        worldSetting: JSON.stringify(ctx.worldSetting)?.substring(0, 500),
+        coreCharacters: JSON.stringify(ctx.coreCharacters)?.substring(0, 500),
+        latestCharacterStates: JSON.stringify(ctx.latestCharacterStates)?.substring(0, 500),
+        recentSummaries: JSON.stringify(ctx.recentSummaries)?.substring(0, 500),
+        importantEvents: JSON.stringify(ctx.importantEvents)?.substring(0, 500),
+        openForeshadowing: JSON.stringify(ctx.openForeshadowing)?.substring(0, 500),
+        previousChapterEnding: ctx.previousChapterEnding || '',
+        currentOutline: JSON.stringify(ctx.currentOutline),
+        constraints: ctx.constraints.map((c: any) => c.content).join('\n') || '',
+        chapterNo: String(nextChapterNo),
+      })
+      const result = await llmClient.generate({ stage: 'continuation_chapter', prompt })
+      const parsed = parseAndFixJson(result.rawText)
+      if (!parsed.success) {
+        await aiLogRepository.create({ projectId, stage: 'continuation_chapter', prompt, rawResponse: result.rawText, success: false, errorMessage: 'JSON parse failed', modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
+        await projectRepository.updateStatus(projectId, 'FAILED')
+        throw new AppError(ErrorCode.LLM_JSON_PARSE_FAILED, 'Continuation chapter output parse failed')
+      }
+      const data = parsed.parsed as any
+      await chapterRepository.create({ projectId, chapterNo: nextChapterNo, title: data.title || ('Chapter ' + nextChapterNo), content: data.content || '', wordCount: data.wordCount || 0, rawResponse: result.rawText })
+      await aiLogRepository.create({ projectId, stage: 'continuation_chapter', prompt, rawResponse: result.rawText, parsedResult: JSON.stringify(data), success: true, modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
+      await projectRepository.updateStatus(projectId, 'CHAPTER_GENERATED', 'CHAPTER_GENERATED')
+      await projectRepository.update(projectId, { lastGeneratedChapterNo: nextChapterNo })
+      await this.reviewChapter(projectId, nextChapterNo)
+      await this.polishChapter(projectId, nextChapterNo)
+      return await chapterRepository.findByProjectAndNo(projectId, nextChapterNo)
+    } catch (e) {
+      if (!(e instanceof AppError)) { await projectRepository.updateStatus(projectId, 'FAILED'); logger.error('Next chapter generation failed: ' + String(e)) }
+      throw e
+    }
+  }
+
+  async batchGenerateChapters(projectId: string, count: 1 | 3 | 5, autoAcceptPolished: boolean) {
+    if (![1, 3, 5].includes(count)) throw new AppError(ErrorCode.VALIDATION_ERROR, 'count must be 1, 3, or 5', 400)
+    const project = await projectRepository.findById(projectId)
+    if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
+    ProjectStateGuard.assertProjectInStatus(project, ['READY_FOR_NEXT_CHAPTER'], 'batchGenerateChapters')
+    const generatedChapters = []
+    for (let i = 0; i < count; i++) {
+      const chapter = await this.generateNextChapter(projectId)
+      if (!chapter) break
+      if (autoAcceptPolished) { await this.acceptChapter(projectId, chapter.chapterNo) } else { break }
+      generatedChapters.push(chapter)
+    }
+    return generatedChapters
+  }
+
+  async postProcessAcceptedChapter(projectId: string, chapterNo: number) {
+    logger.info('Post-processing chapter ' + chapterNo + ' for project ' + projectId)
+    try { await this.generateChapterSummary(projectId, chapterNo) } catch (e) { logger.warn('Summary generation failed: ' + String(e)) }
+    try { await this.extractStoryEvents(projectId, chapterNo) } catch (e) { logger.warn('Event extraction failed: ' + String(e)) }
+    try { await this.updateCharacterStates(projectId, chapterNo) } catch (e) { logger.warn('Character state update failed: ' + String(e)) }
+    try { await this.trackForeshadowing(projectId, chapterNo) } catch (e) { logger.warn('Foreshadowing tracking failed: ' + String(e)) }
+  }
+
+  async generateChapterSummary(projectId: string, chapterNo: number) { return chapterSummaryGenerator.generate(projectId, chapterNo) }
+  async extractStoryEvents(projectId: string, chapterNo: number) { return storyEventExtractor.extract(projectId, chapterNo) }
+  async updateCharacterStates(projectId: string, chapterNo: number) { return characterStateUpdater.update(projectId, chapterNo) }
+  async trackForeshadowing(projectId: string, chapterNo: number) { return foreshadowingTracker.track(projectId, chapterNo) }
 
   async runMvpFlow(projectId: string) {
     await this.generateConcepts(projectId)

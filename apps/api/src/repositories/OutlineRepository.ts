@@ -11,6 +11,12 @@ export class OutlineRepository {
     return prisma.novelOutline.findMany({ where: { projectId }, orderBy: { chapterNo: 'asc' } })
   }
 
+  async findByChapterNo(projectId: string, chapterNo: number) {
+    return prisma.novelOutline.findFirst({
+      where: { projectId, chapterNo },
+    })
+  }
+
   async update(id: string, data: any) {
     return prisma.novelOutline.update({ where: { id }, data })
   }

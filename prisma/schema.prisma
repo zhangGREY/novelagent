@@ -8,27 +8,33 @@ generator client {
 }
 
 model NovelProject {
-  id                String   @id @default(cuid())
-  title             String?
-  genre             String
-  style             String
-  lengthType        String
-  userSeedPrompt    String?
-  status            String   @default("INIT")
-  currentStage      String   @default("INIT")
-  selectedConceptId String?
+  id                     String   @id @default(cuid())
+  title                  String?
+  genre                  String
+  style                  String
+  lengthType             String
+  userSeedPrompt         String?
+  status                 String   @default("INIT")
+  currentStage           String   @default("INIT")
+  selectedConceptId      String?
+  lastGeneratedChapterNo Int?     @default(1)
+  lastAcceptedChapterNo  Int?     @default(1)
 
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
 
-  concepts          NovelConcept[]
-  worldSetting      WorldSetting?
-  characters        CharacterCard[]
-  outlines          NovelOutline[]
-  chapters          NovelChapter[]
-  constraints       ProjectConstraint[]
-  aiLogs            AiGenerationLog[]
-  reviews           ChapterReview[]
+  concepts               NovelConcept[]
+  worldSetting           WorldSetting?
+  characters             CharacterCard[]
+  outlines               NovelOutline[]
+  chapters               NovelChapter[]
+  constraints            ProjectConstraint[]
+  aiLogs                 AiGenerationLog[]
+  reviews                ChapterReview[]
+  chapterSummaries       ChapterSummary[]
+  storyEvents            StoryEvent[]
+  characterStates        CharacterState[]
+  foreshadowingItems     ForeshadowingItem[]
 }
 
 model NovelConcept {
@@ -214,4 +220,102 @@ model AiGenerationLog {
 
   @@index([projectId])
   @@index([stage])
+}
+
+model ChapterSummary {
+  id                    String   @id @default(cuid())
+  projectId             String
+  chapterNo             Int
+  title                 String?
+  summary               String
+  keyEvents             String?
+  characterChanges      String?
+  newClues              String?
+  newForeshadowing      String?
+  resolvedForeshadowing String?
+  unresolvedConflicts   String?
+  nextChapterHint       String?
+  rawResponse           String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  project               NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, chapterNo])
+  @@index([projectId])
+  @@index([projectId, chapterNo])
+}
+
+model StoryEvent {
+  id                 String   @id @default(cuid())
+  projectId          String
+  chapterNo          Int
+  eventType          String
+  title              String
+  description        String
+  involvedCharacters String?
+  location           String?
+  cause              String?
+  consequence        String?
+  importance         Int      @default(3)
+  isResolved         Boolean  @default(false)
+  rawResponse        String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  project            NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([projectId, chapterNo])
+  @@index([projectId, eventType])
+  @@index([projectId, importance])
+}
+
+model CharacterState {
+  id                String   @id @default(cuid())
+  projectId         String
+  characterId       String?
+  characterName     String
+  chapterNo         Int
+  location          String?
+  physicalStatus    String?
+  powerLevel        String?
+  currentGoal       String?
+  emotionalState    String?
+  relationshipState String?
+  knownSecrets      String?
+  injuriesOrLimits  String?
+  recentActions     String?
+  rawResponse       String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  project           NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([projectId, chapterNo])
+  @@index([projectId, characterName])
+}
+
+model ForeshadowingItem {
+  id                       String   @id @default(cuid())
+  projectId                String
+  createdChapterNo         Int
+  resolvedChapterNo        Int?
+  content                  String
+  purpose                  String?
+  relatedCharacters        String?
+  relatedEvents            String?
+  expectedResolveChapterNo Int?
+  importance               Int      @default(3)
+  status                   String   @default("OPEN")
+  rawResponse              String?
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  project                  NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([projectId, status])
+  @@index([projectId, createdChapterNo])
 }

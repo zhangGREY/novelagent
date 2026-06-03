@@ -10,6 +10,7 @@ import { characterRoutes } from './routes/character.routes'
 import { outlineRoutes } from './routes/outline.routes'
 import { chapterRoutes } from './routes/chapter.routes'
 import { llmSettingsRoutes } from './routes/llmSettings.routes'
+import { continuationRoutes } from './routes/continuation.routes'
 import { AppError, createErrorResponse } from './utils/errors'
 import { logger } from './utils/logger'
 import { registerAllPrompts } from './prompts/index'
@@ -42,6 +43,7 @@ async function main() {
   server.register(outlineRoutes, { prefix: '/api' })
   server.register(chapterRoutes, { prefix: '/api' })
   server.register(llmSettingsRoutes, { prefix: '/api' })
+  server.register(continuationRoutes, { prefix: '/api' })
 
   try {
     await server.listen({ port: PORT, host: '0.0.0.0' })

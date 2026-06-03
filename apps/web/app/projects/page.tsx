@@ -22,6 +22,9 @@ const STATUS_LABELS: Record<string, string> = {
   CHAPTER_REVIEWED: "自检完成",
   CHAPTER_POLISHING: "润色中",
   CHAPTER_POLISHED: "润色完成",
+  CHAPTER_POST_PROCESSING: "后处理中",
+  CHAPTER_POST_PROCESSED: "后处理完成",
+  BATCH_GENERATING: "批量生成中",
   READY_FOR_NEXT_CHAPTER: "准备下一章",
   FAILED: "失败",
 }
@@ -33,6 +36,8 @@ interface Project {
   style: string
   lengthType: string
   status: string
+  lastGeneratedChapterNo?: number
+  lastAcceptedChapterNo?: number
   updatedAt: string
 }
 
@@ -124,8 +129,11 @@ export default function ProjectsPage() {
                 onClick={() => router.push(getNextPage(project))}
                 className="w-full py-2 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-sm font-medium transition"
               >
-                继续创作
+                {project.status === "READY_FOR_NEXT_CHAPTER" ? "继续创作下一章" : "继续创作"}
               </button>
+              {project.lastAcceptedChapterNo && project.lastAcceptedChapterNo > 0 && (
+                <div className="text-xs text-slate-500 text-center mt-1">已写至第 {project.lastAcceptedChapterNo} 章</div>
+              )}
             </div>
           ))}
         </div>
