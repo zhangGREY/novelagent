@@ -24,6 +24,9 @@ const STATUS_LABELS: Record<string, string> = {
   CHAPTER_REVIEWED: "自检完成",
   CHAPTER_POLISHING: "润色中",
   CHAPTER_POLISHED: "润色完成",
+  CHAPTER_POST_PROCESSING: "后处理中",
+  CHAPTER_POST_PROCESSED: "后处理完成",
+  BATCH_GENERATING: "批量生成中",
   READY_FOR_NEXT_CHAPTER: "准备下一章",
   FAILED: "失败",
 }
@@ -58,11 +61,16 @@ export default function ProjectDetailPage() {
   const [constraints, setConstraints] = useState<Constraint[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState("")
-  const [activeTab, setActiveTab] = useState<"overview" | "logs">("overview")
+  const [activeTab, setActiveTab] = useState<"overview" | "logs" | "summaries" | "events" | "characterStates" | "foreshadowing">("overview")
   const [logs, setLogs] = useState<AiLog[]>([])
   const [logsLoading, setLogsLoading] = useState(false)
   const [logsError, setLogsError] = useState("")
   const [expandedLog, setExpandedLog] = useState<string | null>(null)
+  const [summaries, setSummaries] = useState<any[]>([])
+  const [events, setEvents] = useState<any[]>([])
+  const [characterStates, setCharacterStates] = useState<any[]>([])
+  const [foreshadowingItems, setForeshadowingItems] = useState<any[]>([])
+  const [v15Loading, setV15Loading] = useState(false)
 
   useEffect(() => {
     if (!id) return
@@ -71,6 +79,31 @@ export default function ProjectDetailPage() {
       .catch((e) => { setLoadError(e.message || "加载失败") })
       .finally(() => setLoading(false))
   }, [id])
+
+
+  const loadV15Data = async (tab: string) => {
+    setV15Loading(true)
+    try {
+      if (tab === "summaries") {
+        const res = await fetch(API + "/projects/" + id + "/summaries")
+        const data = await res.json()
+        if (data.success) setSummaries(data.data || [])
+      } else if (tab === "events") {
+        const res = await fetch(API + "/projects/" + id + "/events")
+        const data = await res.json()
+        if (data.success) setEvents(data.data || [])
+      } else if (tab === "characterStates") {
+        const res = await fetch(API + "/projects/" + id + "/character-states")
+        const data = await res.json()
+        if (data.success) setCharacterStates(data.data || [])
+      } else if (tab === "foreshadowing") {
+        const res = await fetch(API + "/projects/" + id + "/foreshadowing")
+        const data = await res.json()
+        if (data.success) setForeshadowingItems(data.data || [])
+      }
+    } catch {}
+    setV15Loading(false)
+  }
 
   const loadLogs = async () => {
     if (!id) return
@@ -88,9 +121,11 @@ export default function ProjectDetailPage() {
   }
 
   useEffect(() => {
-    if (activeTab === "logs" && logs.length === 0 && !logsLoading) {
-      loadLogs()
-    }
+    if (activeTab === "logs" && logs.length === 0 && !logsLoading) loadLogs()
+    else if (activeTab === "summaries" && summaries.length === 0) loadV15Data("summaries")
+    else if (activeTab === "events" && events.length === 0) loadV15Data("events")
+    else if (activeTab === "characterStates" && characterStates.length === 0) loadV15Data("characterStates")
+    else if (activeTab === "foreshadowing" && foreshadowingItems.length === 0) loadV15Data("foreshadowing")
   }, [activeTab])
 
   const truncate = (text: string | undefined, max: number) => {
@@ -143,6 +178,30 @@ export default function ProjectDetailPage() {
           className={activeTab === "logs" ? "px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium transition" : "px-4 py-2 bg-slate-700 text-slate-300 rounded-lg text-sm font-medium transition hover:bg-slate-600"}
         >
           AI 日志
+        </button>
+        <button
+          onClick={() => setActiveTab("summaries")}
+          className={activeTab === "summaries" ? "px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium transition" : "px-4 py-2 bg-slate-700 text-slate-300 rounded-lg text-sm font-medium transition hover:bg-slate-600"}
+        >
+          章节摘要
+        </button>
+        <button
+          onClick={() => setActiveTab("events")}
+          className={activeTab === "events" ? "px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium transition" : "px-4 py-2 bg-slate-700 text-slate-300 rounded-lg text-sm font-medium transition hover:bg-slate-600"}
+        >
+          故事事件
+        </button>
+        <button
+          onClick={() => setActiveTab("characterStates")}
+          className={activeTab === "characterStates" ? "px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium transition" : "px-4 py-2 bg-slate-700 text-slate-300 rounded-lg text-sm font-medium transition hover:bg-slate-600"}
+        >
+          人物状态
+        </button>
+        <button
+          onClick={() => setActiveTab("foreshadowing")}
+          className={activeTab === "foreshadowing" ? "px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium transition" : "px-4 py-2 bg-slate-700 text-slate-300 rounded-lg text-sm font-medium transition hover:bg-slate-600"}
+        >
+          伏笔管理
         </button>
       </div>
 
@@ -257,6 +316,98 @@ export default function ProjectDetailPage() {
                       )}
                     </div>
                   )}
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* V1.5: Chapter Summaries Tab */}
+      {activeTab === "summaries" && (
+        <>
+          {v15Loading && <div className="flex items-center justify-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-500"></div></div>}
+          {!v15Loading && summaries.length === 0 && <div className="text-center py-12 text-slate-400">暂无章节摘要（接受章节后自动生成）</div>}
+          {!v15Loading && summaries.length > 0 && (
+            <div className="space-y-3">
+              {summaries.map((s: any) => (
+                <div key={s.id} className="bg-slate-800/50 rounded-xl p-4 border border-slate-700 space-y-2">
+                  <h3 className="text-sm font-medium text-indigo-300">第 {s.chapterNo} 章 {s.title || ""}</h3>
+                  <p className="text-sm text-slate-300">{s.summary}</p>
+                  {s.nextChapterHint && <p className="text-xs text-purple-300">下一章衔接：{s.nextChapterHint}</p>}
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* V1.5: Story Events Tab */}
+      {activeTab === "events" && (
+        <>
+          {v15Loading && <div className="flex items-center justify-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-500"></div></div>}
+          {!v15Loading && events.length === 0 && <div className="text-center py-12 text-slate-400">暂无故事事件</div>}
+          {!v15Loading && events.length > 0 && (
+            <div className="space-y-2">
+              {events.map((e: any) => (
+                <div key={e.id} className="bg-slate-800/50 rounded-lg p-3 border border-slate-700 flex items-center gap-3">
+                  <span className={"px-2 py-1 rounded text-xs font-medium " + (e.importance >= 4 ? "bg-amber-600/20 text-amber-300" : "bg-slate-700 text-slate-300")}>重要度 {e.importance}</span>
+                  <span className="px-2 py-1 rounded text-xs bg-indigo-600/20 text-indigo-300">{e.eventType}</span>
+                  <div className="flex-1">
+                    <div className="text-sm font-medium">{e.title}</div>
+                    <div className="text-xs text-slate-400">{e.description}</div>
+                  </div>
+                  <span className="text-xs text-slate-500">第 {e.chapterNo} 章</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* V1.5: Character States Tab */}
+      {activeTab === "characterStates" && (
+        <>
+          {v15Loading && <div className="flex items-center justify-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-500"></div></div>}
+          {!v15Loading && characterStates.length === 0 && <div className="text-center py-12 text-slate-400">暂无人物状态</div>}
+          {!v15Loading && characterStates.length > 0 && (
+            <div className="space-y-3">
+              {characterStates.map((cs: any) => (
+                <div key={cs.id} className="bg-slate-800/50 rounded-xl p-4 border border-slate-700 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-medium text-indigo-300">{cs.characterName}</h3>
+                    <span className="text-xs text-slate-500">第 {cs.chapterNo} 章</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-xs text-slate-400">
+                    <div><span className="text-slate-500">位置：</span>{cs.location || "未知"}</div>
+                    <div><span className="text-slate-500">修为：</span>{cs.powerLevel || "未知"}</div>
+                    <div><span className="text-slate-500">身体：</span>{cs.physicalStatus || "未知"}</div>
+                    <div><span className="text-slate-500">情绪：</span>{cs.emotionalState || "未知"}</div>
+                    <div className="col-span-2"><span className="text-slate-500">目标：</span>{cs.currentGoal || "未知"}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* V1.5: Foreshadowing Tab */}
+      {activeTab === "foreshadowing" && (
+        <>
+          {v15Loading && <div className="flex items-center justify-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-500"></div></div>}
+          {!v15Loading && foreshadowingItems.length === 0 && <div className="text-center py-12 text-slate-400">暂无伏笔</div>}
+          {!v15Loading && foreshadowingItems.length > 0 && (
+            <div className="space-y-2">
+              {foreshadowingItems.map((f: any) => (
+                <div key={f.id} className="bg-slate-800/50 rounded-lg p-3 border border-slate-700 flex items-center gap-3">
+                  <span className={"px-2 py-1 rounded text-xs font-medium " + (f.status === "OPEN" ? "bg-emerald-600/20 text-emerald-300" : f.status === "RESOLVED" ? "bg-blue-600/20 text-blue-300" : "bg-slate-700 text-slate-300")}>{f.status === "OPEN" ? "未回收" : f.status === "RESOLVED" ? "已回收" : "已放弃"}</span>
+                  <span className="px-2 py-1 rounded text-xs bg-amber-600/20 text-amber-300">重要度 {f.importance}</span>
+                  <div className="flex-1">
+                    <div className="text-sm font-medium">{f.content}</div>
+                    {f.purpose && <div className="text-xs text-slate-400">用途：{f.purpose}</div>}
+                  </div>
+                  <span className="text-xs text-slate-500">第 {f.createdChapterNo} 章</span>
                 </div>
               ))}
             </div>
