@@ -1,0 +1,217 @@
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model NovelProject {
+  id                String   @id @default(cuid())
+  title             String?
+  genre             String
+  style             String
+  lengthType        String
+  userSeedPrompt    String?
+  status            String   @default("INIT")
+  currentStage      String   @default("INIT")
+  selectedConceptId String?
+
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  concepts          NovelConcept[]
+  worldSetting      WorldSetting?
+  characters        CharacterCard[]
+  outlines          NovelOutline[]
+  chapters          NovelChapter[]
+  constraints       ProjectConstraint[]
+  aiLogs            AiGenerationLog[]
+  reviews           ChapterReview[]
+}
+
+model NovelConcept {
+  id                  String   @id @default(cuid())
+  projectId           String
+  title               String
+  logline             String
+  summary             String
+  sellingPoint        String
+  protagonistName     String?
+  protagonistSetting  String?
+  coreHook            String?
+  goldenFinger        String?
+  worldHighlight      String?
+  mainConflict        String?
+  rhythm              String?
+  recommendedReason   String?
+  rawResponse         String?
+
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  project             NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+model WorldSetting {
+  id                 String   @id @default(cuid())
+  projectId          String   @unique
+  worldview          String
+  powerSystem        String?
+  cultivationLevels  String?
+  geography          String?
+  factions           String?
+  resources          String?
+  rules              String?
+  forbiddenRules     String?
+  conflictSource     String?
+  rawResponse        String?
+
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  project            NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model CharacterCard {
+  id                       String   @id @default(cuid())
+  projectId                String
+  name                     String
+  role                     String
+  identity                 String?
+  personality              String?
+  goal                     String?
+  motivation               String?
+  secret                   String?
+  ability                  String?
+  weakness                 String?
+  relationship             String?
+  growthArc                String?
+  firstAppearanceChapter   Int?
+  rawResponse              String?
+
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  project                  NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([role])
+}
+
+model NovelOutline {
+  id                 String   @id @default(cuid())
+  projectId          String
+  volumeNo           Int      @default(1)
+  chapterNo          Int
+  chapterTitle       String
+  chapterGoal        String?
+  mainEvent          String?
+  conflict           String?
+  characterChange    String?
+  foreshadowing      String?
+  hook               String?
+  expectedWordCount  Int?
+  rawResponse        String?
+
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  project            NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@unique([projectId, chapterNo])
+}
+
+model NovelChapter {
+  id              String   @id @default(cuid())
+  projectId       String
+  chapterNo       Int
+  title           String
+  outlineId       String?
+  content         String
+  polishedContent String?
+  finalContent    String?
+  status          String   @default("DRAFT")
+  wordCount       Int?
+  rawResponse     String?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  project         NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  reviews         ChapterReview[]
+
+  @@index([projectId])
+  @@unique([projectId, chapterNo])
+}
+
+model ChapterReview {
+  id                    String   @id @default(cuid())
+  projectId             String
+  chapterId             String
+
+  characterConsistency  String?
+  worldConsistency      String?
+  plotLogic             String?
+  rhythm                String?
+  conflictStrength      String?
+  sellingPointScore     String?
+  foreshadowing         String?
+  endingHook            String?
+
+  problems              String?
+  suggestions           String?
+  rewriteFocus          String?
+  overallScore          Int?
+  rawResponse           String?
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  project               NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  chapter               NovelChapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([chapterId])
+}
+
+model ProjectConstraint {
+  id             String   @id @default(cuid())
+  projectId      String
+  constraintType String
+  content        String
+  source         String   @default("user")
+  isActive       Boolean  @default(true)
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  project        NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+model AiGenerationLog {
+  id           String   @id @default(cuid())
+  projectId    String?
+  stage        String
+  prompt       String
+  rawResponse  String?
+  parsedResult String?
+  modelName    String?
+  provider     String?
+  success      Boolean  @default(false)
+  errorMessage String?
+  durationMs   Int?
+
+  createdAt    DateTime @default(now())
+
+  project      NovelProject? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([projectId])
+  @@index([stage])
+}

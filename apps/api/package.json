@@ -1,0 +1,29 @@
+{
+    "name":  "@novel-agent/api",
+    "version":  "0.0.0",
+    "private":  true,
+    "scripts":  {
+                    "dev":  "tsx watch src/main.ts",
+                    "build":  "tsc",
+                    "start":  "node dist/main.js",
+                    "prisma:migrate":  "prisma migrate dev",
+                    "prisma:seed":  "tsx prisma/seed.ts",
+                    "prisma:studio":  "prisma studio",
+                    "prisma:generate":  "prisma generate"
+                },
+    "dependencies":  {
+                         "fastify":  "^4.28.0",
+                         "@fastify/cors":  "^9.0.0",
+                         "@prisma/client":  "^5.17.0",
+                         "@novel-agent/shared":  "workspace:*"
+                     },
+    "devDependencies":  {
+                            "typescript":  "^5.5.0",
+                            "prisma":  "^5.17.0",
+                            "tsx":  "^4.16.0",
+                            "@types/node":  "^20.14.0"
+                        },
+    "prisma":  {
+                   "schema":  "../../prisma/schema.prisma"
+               }
+}
