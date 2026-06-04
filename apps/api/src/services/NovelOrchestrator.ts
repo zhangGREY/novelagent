@@ -96,8 +96,9 @@ export class NovelOrchestrator {
      await chapterRepository.update(projectId, chapterNo, { finalContent: chapter.polishedContent, status: 'FINAL' })
    }
    await projectRepository.updateStatus(projectId, 'CHAPTER_POST_PROCESSING', 'CHAPTER_POST_PROCESSING')
+   let pipelineResult: any = null
    try {
-     const pipelineResult = await memoryPipelineService.runAfterChapterAccepted({ projectId, chapterNo })
+     pipelineResult = await memoryPipelineService.runAfterChapterAccepted({ projectId, chapterNo })
      logger.info('Memory pipeline result for chapter ' + chapterNo + ': ' + JSON.stringify(pipelineResult))
      await projectRepository.updateStatus(projectId, 'READY_FOR_NEXT_CHAPTER', 'READY_FOR_NEXT_CHAPTER')
      await projectRepository.update(projectId, { lastAcceptedChapterNo: chapterNo })
@@ -105,6 +106,7 @@ export class NovelOrchestrator {
      logger.error('Memory pipeline failed for chapter ' + chapterNo + ': ' + String(e))
      await projectRepository.updateStatus(projectId, 'CHAPTER_POST_PROCESSING_FAILED', 'CHAPTER_POST_PROCESSING_FAILED')
    }
+   return { pipelineResult }
  }
 
   async generateNextChapter(projectId: string) {

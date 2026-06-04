@@ -45,7 +45,7 @@ export async function chapterRoutes(server: FastifyInstance) {
   server.post('/projects/:id/chapters/:chapterNo/accept', async (request) => {
     const { id, chapterNo } = request.params as { id: string; chapterNo: string }
     const no = parseInt(chapterNo)
-    await orchestrator.acceptChapter(id, no)
-    return { success: true }
+    const result = await orchestrator.acceptChapter(id, no)
+    return { success: true, data: result }
   })
 }

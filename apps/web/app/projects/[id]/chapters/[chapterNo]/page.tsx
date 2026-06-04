@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { api, apiFetch } from "@/lib/api"
+import type { ChapterVersionEntry, MemoryPipelineResult } from "@/lib/types"
 
 const STATUS_BADGE: Record<string, { label: string; color: string }> = {
   DRAFT: { label: "草稿", color: "bg-slate-600/30 text-slate-300 border-slate-500/30" },
@@ -33,6 +34,8 @@ function parseJson(raw: any) {
   try { return typeof raw === "string" ? JSON.parse(raw) : raw } catch { return null }
 }
 
+const VERSION_LABELS: Record<string, string> = { RAW_GENERATED: "????", POLISHED: "AI??", ACCEPTED: "???", MANUAL_EDIT: "????", REGENERATED: "????", RESTORED: "???" }
+
 export default function ChapterPage() {
   const { id, chapterNo } = useParams<{ id: string; chapterNo: string }>()
   const router = useRouter()
@@ -46,6 +49,10 @@ export default function ChapterPage() {
   const [viewMode, setViewMode] = useState<"single" | "compare">("single")
   const [project, setProject] = useState<any>(null)
   const [allChapters, setAllChapters] = useState<any[]>([])
+  const [versions, setVersions] = useState<ChapterVersionEntry[]>([])
+  const [showVersions, setShowVersions] = useState(false)
+  const [pipelineResult, setPipelineResult] = useState<MemoryPipelineResult | null>(null)
+  const [restoreConfirm, setRestoreConfirm] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -57,6 +64,7 @@ export default function ChapterPage() {
       ])
       setChapter(chapterData)
       if (projectData) { setProject(projectData); setAllChapters((projectData as any).chapters || []) }
+      try { const v = await api.getChapterVersions(id, no); setVersions(v || []) } catch { setVersions([]) }
 
       if (logsData) {
         const logs: any[] = logsData as any[]
@@ -76,7 +84,8 @@ export default function ChapterPage() {
   const handleAction = async (action: string) => {
     setGenerating(action); setError("")
     try {
-      await apiFetch("/projects/" + id + "/chapters/" + no + "/" + action, { method: "POST" })
+      const result = await apiFetch<any>("/projects/" + id + "/chapters/" + no + "/" + action, { method: "POST" })
+      if (action === "accept" && result?.pipelineResult) setPipelineResult(result.pipelineResult)
       await load()
     } catch (e: any) { setError(e.message || "操作失败") }
     setGenerating("")
@@ -289,6 +298,69 @@ export default function ChapterPage() {
         <div className="flex justify-center gap-2">
           <button onClick={() => setViewMode("single")} className={"px-4 py-1.5 rounded-lg text-sm transition " + (viewMode === "single" ? "bg-indigo-600 text-white" : "bg-slate-700 text-slate-300 hover:bg-slate-600")}>单页视图</button>
           <button onClick={() => setViewMode("compare")} className={"px-4 py-1.5 rounded-lg text-sm transition " + (viewMode === "compare" ? "bg-indigo-600 text-white" : "bg-slate-700 text-slate-300 hover:bg-slate-600")}>对比视图</button>
+        </div>
+      )}
+
+
+      {/* Version History */}
+      <div className="bg-slate-800/50 rounded-xl p-4 border border-slate-700 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-medium text-slate-300">???? ({versions.length})</h3>
+          <button onClick={() => setShowVersions(!showVersions)} className="text-xs text-indigo-400 hover:text-indigo-300">{showVersions ? "??" : "??"}</button>
+        </div>
+        {showVersions && versions.length > 0 && (
+          <div className="space-y-2">
+            {versions.map((v: ChapterVersionEntry) => (
+              <div key={v.id} className="flex items-center justify-between bg-slate-700/50 rounded-lg p-3">
+                <div className="flex items-center gap-2">
+                  <span className="px-1.5 py-0.5 rounded text-xs bg-indigo-900/50 text-indigo-300">v{v.versionNo}</span>
+                  <span className="px-1.5 py-0.5 rounded text-xs bg-slate-600/50 text-slate-300">{VERSION_LABELS[v.versionType] || v.versionType}</span>
+                  <span className="text-xs text-slate-400">{v.changeReason || ""}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-slate-500">{new Date(v.createdAt).toLocaleString()}</span>
+                  {v.versionType !== "ACCEPTED" && v.versionType !== "RESTORED" && restoreConfirm !== v.id && (
+                    <button onClick={() => setRestoreConfirm(v.id)} className="text-xs text-amber-400 hover:text-amber-300">??</button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {showVersions && versions.length === 0 && (
+          <p className="text-xs text-slate-500 text-center py-2">??????</p>
+        )}
+      </div>
+
+      {/* Restore Confirmation Dialog */}
+      {restoreConfirm && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+          <div className="bg-slate-800 rounded-xl p-6 border border-slate-600 max-w-md mx-4">
+            <h3 className="text-lg font-semibold mb-3">???????</h3>
+            <p className="text-sm text-slate-400 mb-4">?????????????????????</p>
+            <div className="flex gap-3">
+              <button onClick={async () => { try { await api.restoreChapterVersion(id, no, restoreConfirm); setRestoreConfirm(null); await load() } catch (e: any) { setError(e.message) } }} className="flex-1 py-2 bg-amber-600 hover:bg-amber-500 rounded-lg text-sm font-medium transition">????</button>
+              <button onClick={() => setRestoreConfirm(null)} className="flex-1 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg text-sm font-medium transition">??</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Pipeline Result */}
+      {pipelineResult && (
+        <div className="bg-emerald-900/20 rounded-xl p-4 border border-emerald-700/30 space-y-2">
+          <h3 className="text-sm font-medium text-emerald-300">?????????</h3>
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <div className={pipelineResult.chapterVersionCreated ? "text-emerald-400" : "text-slate-500"}>????: {pipelineResult.chapterVersionCreated ? "???" : "??"}</div>
+            <div className={pipelineResult.temporalStateUpdated ? "text-emerald-400" : "text-slate-500"}>???: {pipelineResult.temporalStateUpdated ? "???" : "??"}</div>
+            <div className="text-slate-300">????: {pipelineResult.eventLogCount} ?</div>
+            <div className="text-slate-300">????: {pipelineResult.characterStateCount} ?</div>
+            <div className="text-slate-300">??: {pipelineResult.foreshadowingCount} ?</div>
+            <div className={pipelineResult.snapshotCreated ? "text-emerald-400" : "text-slate-500"}>??: {pipelineResult.snapshotCreated ? "???" : "????"}</div>
+            <div className={pipelineResult.liveStateCacheUpdated ? "text-emerald-400" : "text-slate-500"}>????: {pipelineResult.liveStateCacheUpdated ? "???" : "??"}</div>
+            {pipelineResult.errors.length > 0 && <div className="text-red-400 col-span-2">??: {pipelineResult.errors.join("; ")}</div>}
+          </div>
+          <button onClick={() => setPipelineResult(null)} className="text-xs text-slate-500 hover:text-slate-400">??</button>
         </div>
       )}
 

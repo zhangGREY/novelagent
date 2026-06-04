@@ -89,6 +89,8 @@ INIT → CONCEPT_GENERATING → CONCEPT_GENERATED → CONCEPT_SELECTED
 
 Also: `FAILED` terminal state.
 
+**V2.0 additions**: `CHAPTER_POST_PROCESSING`, `BATCH_GENERATING`, plus V2.0 data models: `TemporalState`, `EventLog`, `StateSnapshot`, `ChapterVersion`, `LiveStateCache`.
+
 **V1.5 additions**: `CHAPTER_POST_PROCESSING`, `BATCH_GENERATING`.
 
 State guard rules (enforced by `ProjectStateGuard`):
