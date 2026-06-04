@@ -1,4 +1,5 @@
 export interface CreateProjectInput {
+  title: string
   genre: string
   style: string
   lengthType: string

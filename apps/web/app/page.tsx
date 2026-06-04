@@ -8,6 +8,7 @@ const STYLES = ["热血爽文", "权谋成长", "黑暗复仇", "轻松搞笑", 
 const LENGTHS = ["短篇", "中篇", "长篇", "系列文"]
 
 export default function HomePage() {
+  const [title, setTitle] = useState("")
   const [genre, setGenre] = useState("玄幻")
   const [customGenre, setCustomGenre] = useState("")
   const [style, setStyle] = useState("热血爽文")
@@ -23,11 +24,17 @@ export default function HomePage() {
     try {
       const finalGenre = genre === "自定义" ? customGenre : genre
       const finalStyle = style === "自定义" ? customStyle : style
+      const finalTitle = title.trim()
+      if (!finalTitle) {
+        setError("请填写项目名称")
+        return
+      }
       if (!finalGenre || !finalStyle) {
         setError("请填写题材和风格")
         return
       }
       const project = await api.createProject({
+        title: finalTitle,
         genre: finalGenre,
         style: finalStyle,
         lengthType,
@@ -54,6 +61,13 @@ export default function HomePage() {
         </div>
 
         <div className="bg-slate-800/50 rounded-xl p-6 space-y-5 border border-slate-700">
+          <div>
+            <label className="block text-sm font-medium mb-2 text-slate-300">项目名称 <span className="text-red-400">*</span></label>
+            <input value={title} onChange={(e) => setTitle(e.target.value)}
+              placeholder="例如：深渊直播"
+              className="w-full bg-slate-700 rounded-lg px-3 py-2 text-sm border border-slate-600 focus:border-indigo-500 outline-none" />
+          </div>
+
           <div>
             <label className="block text-sm font-medium mb-2 text-slate-300">题材</label>
             <div className="flex flex-wrap gap-2">

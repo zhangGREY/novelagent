@@ -6,8 +6,8 @@ import { AppError, ErrorCode } from '../utils/errors'
 export async function projectRoutes(server: FastifyInstance) {
   server.post('/projects', async (request, reply) => {
     const body = request.body as CreateProjectInput
-    if (!body.genre || !body.style || !body.lengthType) {
-      throw new AppError(ErrorCode.VALIDATION_ERROR, 'genre, style, lengthType are required')
+    if (!body.title?.trim() || !body.genre || !body.style || !body.lengthType) {
+      throw new AppError(ErrorCode.VALIDATION_ERROR, 'title, genre, style, lengthType are required')
     }
     const project = await projectService.createProject(body)
     reply.status(201).send({ success: true, data: project })
