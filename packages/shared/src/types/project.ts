@@ -13,6 +13,9 @@ export interface UpdateProjectInput {
   userSeedPrompt?: string
   status?: string
   currentStage?: string
+  selectedConceptId?: string
+  lastGeneratedChapterNo?: number
+  lastAcceptedChapterNo?: number
 }
 
 export interface ProjectDto {
@@ -25,6 +28,8 @@ export interface ProjectDto {
   status: string
   currentStage: string
   selectedConceptId?: string
+  lastGeneratedChapterNo?: number
+  lastAcceptedChapterNo?: number
   createdAt: string
   updatedAt: string
 }

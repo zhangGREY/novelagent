@@ -2,8 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react"
 import { useParams, useRouter } from "next/navigation"
-
-const API = "http://localhost:3001/api"
+import { api, apiFetch } from "@/lib/api"
 
 const STATUS_BADGE: Record<string, { label: string; color: string }> = {
   DRAFT: { label: "草稿", color: "bg-slate-600/30 text-slate-300 border-slate-500/30" },
@@ -13,6 +12,7 @@ const STATUS_BADGE: Record<string, { label: string; color: string }> = {
   CHAPTER_POLISHING: { label: "润色中", color: "bg-indigo-600/20 text-indigo-300 border-indigo-500/30" },
   CHAPTER_POLISHED: { label: "已润色", color: "bg-indigo-600/20 text-indigo-300 border-indigo-500/30" },
   CHAPTER_POST_PROCESSING: { label: "后处理中", color: "bg-purple-600/20 text-purple-300 border-purple-500/30" },
+  CHAPTER_POST_PROCESSING_FAILED: { label: "后处理失败", color: "bg-red-600/20 text-red-300 border-red-500/30" },
   FINAL: { label: "已完成", color: "bg-emerald-600/20 text-emerald-300 border-emerald-500/30" },
   READY_FOR_NEXT_CHAPTER: { label: "已完成", color: "bg-emerald-600/20 text-emerald-300 border-emerald-500/30" },
 }
@@ -50,19 +50,16 @@ export default function ChapterPage() {
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const [chapterRes, logsRes, projectRes] = await Promise.all([
-        fetch(API + "/projects/" + id + "/chapters/" + no),
-        fetch(API + "/projects/" + id + "/logs"),
-        fetch(API + "/projects/" + id),
+      const [chapterData, logsData, projectData] = await Promise.all([
+        apiFetch("/projects/" + id + "/chapters/" + no),
+        apiFetch("/projects/" + id + "/logs"),
+        apiFetch("/projects/" + id),
       ])
-      const chapterJson = await chapterRes.json()
-      const logsJson = await logsRes.json()
-      const projectJson = await projectRes.json()
-      if (chapterJson.success) setChapter(chapterJson.data)
-      if (projectJson.success) { setProject(projectJson.data); setAllChapters(projectJson.data.chapters || []) }
+      setChapter(chapterData)
+      if (projectData) { setProject(projectData); setAllChapters((projectData as any).chapters || []) }
 
-      if (logsJson.success && logsJson.data) {
-        const logs: any[] = logsJson.data
+      if (logsData) {
+        const logs: any[] = logsData as any[]
         const reviewLogs = logs.filter((l: any) => l.stage === "review" && l.parsedResult)
         if (reviewLogs.length > 0) setReviewData(parseJson(reviewLogs[reviewLogs.length - 1].parsedResult))
         else setReviewData(null)
@@ -79,9 +76,7 @@ export default function ChapterPage() {
   const handleAction = async (action: string) => {
     setGenerating(action); setError("")
     try {
-      const res = await fetch(API + "/projects/" + id + "/chapters/" + no + "/" + action, { method: "POST" })
-      const data = await res.json()
-      if (!data.success) setError(data.error?.message || "操作失败")
+      await apiFetch("/projects/" + id + "/chapters/" + no + "/" + action, { method: "POST" })
       await load()
     } catch (e: any) { setError(e.message || "操作失败") }
     setGenerating("")
@@ -90,11 +85,28 @@ export default function ChapterPage() {
   const handleRetryPostProcess = async () => {
     setGenerating("post-process"); setError("")
     try {
-      const res = await fetch(API + "/projects/" + id + "/chapters/" + no + "/post-process", { method: "POST" })
-      const data = await res.json()
-      if (!data.success) setError(data.error?.message || "后处理失败")
+      await api.retryPostProcess(id, no)
       await load()
     } catch (e: any) { setError(e.message || "后处理失败") }
+    setGenerating("")
+  }
+
+  const handleGenerateNext = async () => {
+    setGenerating("next"); setError("")
+    try {
+      const data = await api.generateNextChapter(id)
+      router.push("/projects/" + id + "/chapters/" + (data as any).chapterNo)
+    } catch (e: any) { setError(e.message || "生成失败") }
+    setGenerating("")
+  }
+
+  const handleBatchGenerate = async (count: number) => {
+    if (!confirm("批量生成" + count + "章会自动接受每章优化版并继续生成。是否继续？")) return
+    setGenerating("batch-" + count); setError("")
+    try {
+      const data = await api.batchGenerateChapters(id, count as 1 | 3 | 5)
+      if ((data as any[]).length > 0) router.push("/projects/" + id + "/chapters/" + (data as any[])[(data as any[]).length - 1].chapterNo)
+    } catch (e: any) { setError(e.message || "批量生成失败") }
     setGenerating("")
   }
 
@@ -113,6 +125,8 @@ export default function ChapterPage() {
   const showPolishBtn = status === "CHAPTER_REVIEWED"
   const showAcceptBtn = status === "CHAPTER_POLISHED"
   const isFinal = status === "FINAL" || status === "READY_FOR_NEXT_CHAPTER"
+  const isPostProcessing = project?.status === "CHAPTER_POST_PROCESSING"
+  const isPostProcessFailed = project?.status === "CHAPTER_POST_PROCESSING_FAILED"
 
   const problems: string[] = reviewData?.problems
     ? (Array.isArray(reviewData.problems) ? reviewData.problems : (typeof reviewData.problems === "string" ? reviewData.problems.split("\n").filter((s: string) => s.trim()) : []))
@@ -159,36 +173,14 @@ export default function ChapterPage() {
         <div className="space-y-3 bg-slate-800/50 rounded-xl p-4 border border-indigo-700/30">
           <h3 className="text-sm font-medium text-indigo-300">继续创作</h3>
           <div className="flex gap-2">
-            <button onClick={async () => {
-              setGenerating("next"); setError("")
-              try {
-                const res = await fetch(API + "/projects/" + id + "/chapters/next", { method: "POST" })
-                const data = await res.json()
-                if (data.success) router.push("/projects/" + id + "/chapters/" + data.data.chapterNo)
-                else setError(data.error?.message || "生成失败")
-              } catch (e: any) { setError(e.message || "生成失败") }
-              setGenerating("")
-            }} disabled={!!generating}
+            <button onClick={handleGenerateNext} disabled={!!generating}
               className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-600 rounded-lg text-sm font-medium transition">
               {generating === "next" ? "生成下一章中..." : "生成下一章"}
             </button>
           </div>
           <div className="flex gap-2">
             {[1, 3, 5].map((count) => (
-              <button key={count} onClick={async () => {
-                if (!confirm("批量生成" + count + "章会自动接受每章优化版并继续生成。是否继续？")) return
-                setGenerating("batch-" + count); setError("")
-                try {
-                  const res = await fetch(API + "/projects/" + id + "/chapters/batch", {
-                    method: "POST", headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ count, autoAcceptPolished: true }),
-                  })
-                  const data = await res.json()
-                  if (data.success && data.data.length > 0) router.push("/projects/" + id + "/chapters/" + data.data[data.data.length - 1].chapterNo)
-                  else setError(data.error?.message || "批量生成失败")
-                } catch (e: any) { setError(e.message || "批量生成失败") }
-                setGenerating("")
-              }} disabled={!!generating}
+              <button key={count} onClick={() => handleBatchGenerate(count)} disabled={!!generating}
                 className="flex-1 py-2 bg-purple-600 hover:bg-purple-500 disabled:bg-slate-600 rounded-lg text-sm font-medium transition">
                 {generating === "batch-" + count ? "生成中..." : "连续" + count + "章"}
               </button>
@@ -198,10 +190,21 @@ export default function ChapterPage() {
       )}
 
       {/* Post-processing Status */}
-      {project?.status === "CHAPTER_POST_PROCESSING" && (
+      {isPostProcessing && (
         <div className="bg-purple-900/20 border border-purple-700/30 rounded-xl p-4 text-center">
           <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-purple-500 mx-auto mb-2"></div>
           <p className="text-purple-300 text-sm">正在处理后处理（摘要/事件/人物状态/伏笔）...</p>
+        </div>
+      )}
+
+      {/* Post-processing Failed - Retry Button */}
+      {isPostProcessFailed && (
+        <div className="bg-red-900/20 border border-red-700/30 rounded-xl p-4 space-y-3">
+          <p className="text-red-300 text-sm">后处理失败（摘要/事件/人物状态/伏笔生成出现问题）</p>
+          <button onClick={handleRetryPostProcess} disabled={!!generating}
+            className="w-full py-2 bg-red-600 hover:bg-red-500 disabled:bg-slate-600 rounded-lg text-sm font-medium transition">
+            {generating === "post-process" ? "重试中..." : "重试后处理"}
+          </button>
         </div>
       )}
 
@@ -294,8 +297,7 @@ export default function ChapterPage() {
         {showReviewBtn && (<button onClick={() => handleAction("review")} disabled={!!generating} className="w-full py-3 bg-amber-600 hover:bg-amber-500 disabled:bg-slate-600 rounded-lg font-medium transition">{generating === "review" ? "自检中..." : "自检本章"}</button>)}
         {showPolishBtn && (<button onClick={() => handleAction("polish")} disabled={!!generating} className="w-full py-3 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-600 rounded-lg font-medium transition">{generating === "polish" ? "润色中..." : "润色优化"}</button>)}
         {showAcceptBtn && (<button onClick={() => handleAction("accept")} disabled={!!generating} className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-600 rounded-lg font-medium transition">{generating === "accept" ? "接受中..." : "接受优化版"}</button>)}
-        {isFinal && project?.status === "CHAPTER_POST_PROCESSING" && (<div className="text-center py-2 text-purple-400 text-sm">后处理中...</div>)}
-        {isFinal && project?.status !== "CHAPTER_POST_PROCESSING" && (<div className="text-center py-3 text-emerald-400 font-medium">章节已完成</div>)}
+        {isFinal && !isPostProcessing && !isPostProcessFailed && (<div className="text-center py-3 text-emerald-400 font-medium">章节已完成</div>)}
       </div>
     </div>
   )

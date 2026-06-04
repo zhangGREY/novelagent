@@ -69,6 +69,9 @@ Copy `.env.example` to `.env` at repo root. Key variables:
 - **Repositories**: Prisma data access layer
 - **Prompts**: Template registration in `prompts/index.ts` (side-effect imports)
 - **LLM Client**: `services/LLMClient.ts` — supports `mock` (hardcoded responses) and `openai` providers
+- **NovelOrchestrator**: `services/NovelOrchestrator.ts` — unified workflow orchestration with state guard validation
+- **ProjectStateGuard**: `services/ProjectStateGuard.ts` — validates state transitions, throws `INVALID_PROJECT_STATE` (409) if violated
+- **ContextBuilder**: `services/ContextBuilder.ts` — assembles AI input context per stage, including V1.5 continuation context
 
 ### Project State Machine
 
@@ -81,16 +84,36 @@ INIT → CONCEPT_GENERATING → CONCEPT_GENERATED → CONCEPT_SELECTED
   → OUTLINE_GENERATING → OUTLINE_GENERATED
   → CHAPTER_GENERATING → CHAPTER_GENERATED
   → CHAPTER_REVIEWING → CHAPTER_REVIEWED
-  → CHAPTER_POLISHING → CHAPTER_POLISHED → READY_FOR_NEXT_CHAPTER
+  → CHAPTER_POLISHING → CHAPTER_POLISHED → CHAPTER_POST_PROCESSING → READY_FOR_NEXT_CHAPTER
 ```
 
 Also: `FAILED` terminal state.
+
+**V1.5 additions**: `CHAPTER_POST_PROCESSING`, `BATCH_GENERATING`.
+
+State guard rules (enforced by `ProjectStateGuard`):
+
+| Action | Allowed From |
+|---|---|
+| generateConcepts | INIT, FAILED |
+| selectConcept | CONCEPT_GENERATED |
+| generateSetting | CONCEPT_SELECTED |
+| generateCharacters | SETTING_GENERATED |
+| generateOutline | CHARACTER_GENERATED |
+| generateChapter | OUTLINE_GENERATED, READY_FOR_NEXT_CHAPTER |
+| reviewChapter | CHAPTER_GENERATED |
+| polishChapter | CHAPTER_REVIEWED |
+| acceptChapter | CHAPTER_POLISHED |
+| generateNextChapter | READY_FOR_NEXT_CHAPTER |
+| batchGenerateChapters | READY_FOR_NEXT_CHAPTER |
 
 ### Database
 
 - Single Prisma schema at `prisma/schema.prisma`
 - SQLite provider
 - Key models: `NovelProject`, `NovelConcept`, `WorldSetting`, `CharacterCard`, `NovelOutline`, `NovelChapter`, `ChapterReview`, `ProjectConstraint`, `AiGenerationLog`
+- **V1.5 additions**: `ChapterSummary`, `StoryEvent`, `CharacterState`, `ForeshadowingItem`
+- `NovelProject` has `lastGeneratedChapterNo` and `lastAcceptedChapterNo` fields
 - API package references it via `"prisma.schema": "../../prisma/schema.prisma"`
 
 ### Web Frontend (`apps/web/`)

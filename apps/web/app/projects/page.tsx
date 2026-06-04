@@ -1,9 +1,8 @@
-﻿"use client"
+"use client"
 
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
-
-const API = "http://localhost:3001/api"
+import { api } from "@/lib/api"
 
 const STATUS_LABELS: Record<string, string> = {
   INIT: "初始",
@@ -24,6 +23,7 @@ const STATUS_LABELS: Record<string, string> = {
   CHAPTER_POLISHED: "润色完成",
   CHAPTER_POST_PROCESSING: "后处理中",
   CHAPTER_POST_PROCESSED: "后处理完成",
+  CHAPTER_POST_PROCESSING_FAILED: "后处理失败",
   BATCH_GENERATING: "批量生成中",
   READY_FOR_NEXT_CHAPTER: "准备下一章",
   FAILED: "失败",
@@ -55,10 +55,8 @@ export default function ProjectsPage() {
     setLoading(true)
     setError("")
     try {
-      const res = await fetch(API + "/projects")
-      const data = await res.json()
-      if (data.success) setProjects(data.data || [])
-      else setError(data.error?.message || "加载失败")
+      const data = await api.listProjects()
+      setProjects((data as any[]) || [])
     } catch (e: any) {
       setError(e.message || "加载失败")
     }
@@ -70,8 +68,9 @@ export default function ProjectsPage() {
     if (s === "INIT" || s === "CONCEPT_GENERATED") return "/projects/" + project.id + "/concepts"
     if (s === "CONCEPT_SELECTED" || s === "SETTING_GENERATED" || s === "CHARACTER_GENERATED" || s === "OUTLINE_GENERATED")
       return "/projects/" + project.id + "/outline"
-    if (s === "CHAPTER_GENERATED" || s === "CHAPTER_REVIEWED" || s === "CHAPTER_POLISHED" || s === "READY_FOR_NEXT_CHAPTER")
-      return "/projects/" + project.id + "/chapters/1"
+    const chapterNo = project.lastAcceptedChapterNo || project.lastGeneratedChapterNo || 1
+    if (["CHAPTER_GENERATED", "CHAPTER_REVIEWED", "CHAPTER_POLISHED", "READY_FOR_NEXT_CHAPTER", "CHAPTER_POST_PROCESSING", "CHAPTER_POST_PROCESSED", "CHAPTER_POST_PROCESSING_FAILED", "BATCH_GENERATING"].includes(s))
+      return "/projects/" + project.id + "/chapters/" + chapterNo
     return "/projects/" + project.id
   }
 

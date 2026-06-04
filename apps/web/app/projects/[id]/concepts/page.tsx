@@ -2,8 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react"
 import { useParams, useRouter } from "next/navigation"
-
-const API = "http://localhost:3001/api"
+import { apiFetch } from "@/lib/api"
 
 const QUICK_CONSTRAINTS = ["不要系统流", "主角更狠一点", "节奏更快", "减少感情线", "反派更有压迫感"]
 
@@ -19,10 +18,8 @@ export default function ConceptsPage() {
     setLoading(true)
     setError("")
     try {
-      const res = await fetch(API + "/projects/" + id + "/concepts")
-      const data = await res.json()
-      if (data.success) setConcepts(data.data || [])
-      else setError(data.error?.message || "加载失败")
+      const data = await apiFetch<any[]>("/projects/" + id + "/concepts")
+      setConcepts(data || [])
     } catch (e: any) {
       setError(e.message || "加载失败")
     }
@@ -34,24 +31,22 @@ export default function ConceptsPage() {
   const handleGenerate = async () => {
     setGenerating(true); setError("")
     try {
-      const res = await fetch(API + "/projects/" + id + "/concepts/generate", { method: "POST" })
-      const data = await res.json()
-      if (data.success) { await loadConcepts() } else { setError(data.error?.message || "生成失败") }
+      await apiFetch("/projects/" + id + "/concepts/generate", { method: "POST" })
+      await loadConcepts()
     } catch (e: any) { setError(e.message) }
     setGenerating(false)
   }
 
   const handleSelect = async (conceptId: string) => {
     try {
-      const res = await fetch(API + "/projects/" + id + "/concepts/" + conceptId + "/select", { method: "POST" })
-      const data = await res.json()
-      if (data.success) router.push("/projects/" + id + "/outline")
+      await apiFetch("/projects/" + id + "/concepts/" + conceptId + "/select", { method: "POST" })
+      router.push("/projects/" + id + "/outline")
     } catch {}
   }
 
   const handleAddConstraint = async (content: string) => {
-    await fetch(API + "/projects/" + id + "/constraints", {
-      method: "POST", headers: { "Content-Type": "application/json" },
+    await apiFetch("/projects/" + id + "/constraints", {
+      method: "POST",
       body: JSON.stringify({ constraintType: "style", content }),
     })
   }

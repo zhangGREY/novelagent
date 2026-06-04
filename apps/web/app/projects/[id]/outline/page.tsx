@@ -2,8 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react"
 import { useParams, useRouter } from "next/navigation"
-
-const API = "http://localhost:3001/api"
+import { apiFetch } from "@/lib/api"
 
 const OUTLINE_FIELDS = [
   { key: "chapterTitle", label: "章节标题", type: "text" },
@@ -31,17 +30,14 @@ export default function OutlinePage() {
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const [sRes, cRes, oRes] = await Promise.all([
-        fetch(API + "/projects/" + id + "/settings"),
-        fetch(API + "/projects/" + id + "/characters"),
-        fetch(API + "/projects/" + id + "/outlines"),
+      const [sData, cData, oData] = await Promise.all([
+        apiFetch("/projects/" + id + "/settings"),
+        apiFetch("/projects/" + id + "/characters"),
+        apiFetch("/projects/" + id + "/outlines"),
       ])
-      const sData = await sRes.json()
-      const cData = await cRes.json()
-      const oData = await oRes.json()
-      if (sData.success) setSetting(sData.data)
-      if (cData.success) setCharacters(cData.data || [])
-      if (oData.success) setOutlines(oData.data || [])
+      setSetting(sData as any)
+      setCharacters((cData as any[]) || [])
+      setOutlines((oData as any[]) || [])
     } catch { setError("加载失败") }
     setLoading(false)
   }, [id])
@@ -51,9 +47,7 @@ export default function OutlinePage() {
   const gen = async (stage: string, label: string) => {
     setGenerating(label); setError("")
     try {
-      const res = await fetch(API + "/projects/" + id + "/" + stage + "/generate", { method: "POST" })
-      const data = await res.json()
-      if (!data.success) { setError(data.error?.message || "生成失败") }
+      await apiFetch("/projects/" + id + "/" + stage + "/generate", { method: "POST" })
       await load()
     } catch (e: any) { setError(e.message) }
     setGenerating("")
@@ -62,13 +56,11 @@ export default function OutlinePage() {
   const genChapter = async () => {
     setGenerating("章节"); setError("")
     try {
-      const res = await fetch(API + "/projects/" + id + "/chapters/generate", {
-        method: "POST", headers: { "Content-Type": "application/json" },
+      const data = await apiFetch<any>("/projects/" + id + "/chapters/generate", {
+        method: "POST",
         body: JSON.stringify({ chapterNo: 1 }),
       })
-      const data = await res.json()
-      if (data.success) router.push("/projects/" + id + "/chapters/1")
-      else setError(data.error?.message || "生成失败")
+      if (data) router.push("/projects/" + id + "/chapters/1")
     } catch (e: any) { setError(e.message) }
     setGenerating("")
   }
@@ -87,19 +79,13 @@ export default function OutlinePage() {
 
   const saveEdit = async (outlineId: string) => {
     try {
-      const res = await fetch(API + "/projects/" + id + "/outlines/" + outlineId, {
+      await apiFetch("/projects/" + id + "/outlines/" + outlineId, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(editForm),
       })
-      const data = await res.json()
-      if (data.success) {
-        setEditingId(null)
-        setEditForm({})
-        await load()
-      } else {
-        setError(data.error?.message || "保存失败")
-      }
+      setEditingId(null)
+      setEditForm({})
+      await load()
     } catch (e: any) {
       setError(e.message || "保存失败")
     }

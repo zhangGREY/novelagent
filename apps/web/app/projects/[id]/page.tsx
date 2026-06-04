@@ -1,11 +1,9 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useCallback } from "react"
 import { useParams, useRouter } from "next/navigation"
-import { api } from "@/lib/api"
+import { api, apiFetch } from "@/lib/api"
 import type { Project, Constraint } from "@/lib/types"
-
-const API = "http://localhost:3001/api"
 
 const STATUS_LABELS: Record<string, string> = {
   INIT: "初始",
@@ -26,6 +24,7 @@ const STATUS_LABELS: Record<string, string> = {
   CHAPTER_POLISHED: "润色完成",
   CHAPTER_POST_PROCESSING: "后处理中",
   CHAPTER_POST_PROCESSED: "后处理完成",
+  CHAPTER_POST_PROCESSING_FAILED: "后处理失败",
   BATCH_GENERATING: "批量生成中",
   READY_FOR_NEXT_CHAPTER: "准备下一章",
   FAILED: "失败",
@@ -39,6 +38,11 @@ const STAGE_LABELS: Record<string, string> = {
   chapter: "章节",
   review: "自检",
   polish: "润色",
+  continuation_chapter: "续章",
+  chapter_summary: "摘要",
+  story_event: "事件",
+  character_state: "人物状态",
+  foreshadowing: "伏笔",
 }
 
 interface AiLog {
@@ -54,6 +58,8 @@ interface AiLog {
   createdAt: string
 }
 
+type TabId = "overview" | "logs" | "summaries" | "events" | "characterStates" | "foreshadowing"
+
 export default function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>()
   const router = useRouter()
@@ -61,7 +67,7 @@ export default function ProjectDetailPage() {
   const [constraints, setConstraints] = useState<Constraint[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState("")
-  const [activeTab, setActiveTab] = useState<"overview" | "logs" | "summaries" | "events" | "characterStates" | "foreshadowing">("overview")
+  const [activeTab, setActiveTab] = useState<TabId>("overview")
   const [logs, setLogs] = useState<AiLog[]>([])
   const [logsLoading, setLogsLoading] = useState(false)
   const [logsError, setLogsError] = useState("")
@@ -71,6 +77,10 @@ export default function ProjectDetailPage() {
   const [characterStates, setCharacterStates] = useState<any[]>([])
   const [foreshadowingItems, setForeshadowingItems] = useState<any[]>([])
   const [v15Loading, setV15Loading] = useState(false)
+  const [v15Error, setV15Error] = useState("")
+  // Filter states
+  const [eventFilter, setEventFilter] = useState("")
+  const [foreshadowingFilter, setForeshadowingFilter] = useState("")
 
   useEffect(() => {
     if (!id) return
@@ -80,53 +90,48 @@ export default function ProjectDetailPage() {
       .finally(() => setLoading(false))
   }, [id])
 
-
-  const loadV15Data = async (tab: string) => {
+  const loadV15Data = useCallback(async (tab: string, forceRefresh = false) => {
     setV15Loading(true)
+    setV15Error("")
     try {
       if (tab === "summaries") {
-        const res = await fetch(API + "/projects/" + id + "/summaries")
-        const data = await res.json()
-        if (data.success) setSummaries(data.data || [])
+        const data = await api.getSummaries(id)
+        setSummaries(data as any[])
       } else if (tab === "events") {
-        const res = await fetch(API + "/projects/" + id + "/events")
-        const data = await res.json()
-        if (data.success) setEvents(data.data || [])
+        const filters: any = {}
+        if (eventFilter) filters.eventType = eventFilter
+        const data = await api.getEvents(id, filters)
+        setEvents(data as any[])
       } else if (tab === "characterStates") {
-        const res = await fetch(API + "/projects/" + id + "/character-states")
-        const data = await res.json()
-        if (data.success) setCharacterStates(data.data || [])
+        const data = await api.getCharacterStates(id)
+        setCharacterStates(data as any[])
       } else if (tab === "foreshadowing") {
-        const res = await fetch(API + "/projects/" + id + "/foreshadowing")
-        const data = await res.json()
-        if (data.success) setForeshadowingItems(data.data || [])
+        const data = await api.getForeshadowing(id, foreshadowingFilter || undefined)
+        setForeshadowingItems(data as any[])
       }
-    } catch {}
+    } catch (e: any) {
+      setV15Error(e.message || "加载数据失败")
+    }
     setV15Loading(false)
-  }
+  }, [id, eventFilter, foreshadowingFilter])
 
-  const loadLogs = async () => {
+  const loadLogs = useCallback(async () => {
     if (!id) return
     setLogsLoading(true)
     setLogsError("")
     try {
-      const res = await fetch(API + "/projects/" + id + "/logs")
-      const data = await res.json()
-      if (data.success) setLogs(data.data || [])
-      else setLogsError(data.error?.message || "加载日志失败")
+      const data = await api.getLogs(id)
+      setLogs(data as AiLog[])
     } catch (e: any) {
       setLogsError(e.message || "加载日志失败")
     }
     setLogsLoading(false)
-  }
+  }, [id])
 
   useEffect(() => {
-    if (activeTab === "logs" && logs.length === 0 && !logsLoading) loadLogs()
-    else if (activeTab === "summaries" && summaries.length === 0) loadV15Data("summaries")
-    else if (activeTab === "events" && events.length === 0) loadV15Data("events")
-    else if (activeTab === "characterStates" && characterStates.length === 0) loadV15Data("characterStates")
-    else if (activeTab === "foreshadowing" && foreshadowingItems.length === 0) loadV15Data("foreshadowing")
-  }, [activeTab])
+    if (activeTab === "logs") loadLogs()
+    else if (["summaries", "events", "characterStates", "foreshadowing"].includes(activeTab)) loadV15Data(activeTab)
+  }, [activeTab, loadLogs, loadV15Data])
 
   const truncate = (text: string | undefined, max: number) => {
     if (!text) return ""
@@ -156,6 +161,15 @@ export default function ProjectDetailPage() {
 
   const action = nextAction()
 
+  const tabs: { id: TabId; label: string }[] = [
+    { id: "overview", label: "概览" },
+    { id: "logs", label: "AI 日志" },
+    { id: "summaries", label: "章节摘要" },
+    { id: "events", label: "故事事件" },
+    { id: "characterStates", label: "人物状态" },
+    { id: "foreshadowing", label: "伏笔管理" },
+  ]
+
   return (
     <div className="max-w-3xl mx-auto p-6 space-y-6">
       <div className="flex items-center justify-between">
@@ -166,43 +180,16 @@ export default function ProjectDetailPage() {
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-2">
-        <button
-          onClick={() => setActiveTab("overview")}
-          className={activeTab === "overview" ? "px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium transition" : "px-4 py-2 bg-slate-700 text-slate-300 rounded-lg text-sm font-medium transition hover:bg-slate-600"}
-        >
-          概览
-        </button>
-        <button
-          onClick={() => setActiveTab("logs")}
-          className={activeTab === "logs" ? "px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium transition" : "px-4 py-2 bg-slate-700 text-slate-300 rounded-lg text-sm font-medium transition hover:bg-slate-600"}
-        >
-          AI 日志
-        </button>
-        <button
-          onClick={() => setActiveTab("summaries")}
-          className={activeTab === "summaries" ? "px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium transition" : "px-4 py-2 bg-slate-700 text-slate-300 rounded-lg text-sm font-medium transition hover:bg-slate-600"}
-        >
-          章节摘要
-        </button>
-        <button
-          onClick={() => setActiveTab("events")}
-          className={activeTab === "events" ? "px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium transition" : "px-4 py-2 bg-slate-700 text-slate-300 rounded-lg text-sm font-medium transition hover:bg-slate-600"}
-        >
-          故事事件
-        </button>
-        <button
-          onClick={() => setActiveTab("characterStates")}
-          className={activeTab === "characterStates" ? "px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium transition" : "px-4 py-2 bg-slate-700 text-slate-300 rounded-lg text-sm font-medium transition hover:bg-slate-600"}
-        >
-          人物状态
-        </button>
-        <button
-          onClick={() => setActiveTab("foreshadowing")}
-          className={activeTab === "foreshadowing" ? "px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium transition" : "px-4 py-2 bg-slate-700 text-slate-300 rounded-lg text-sm font-medium transition hover:bg-slate-600"}
-        >
-          伏笔管理
-        </button>
+      <div className="flex gap-1 flex-wrap">
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => setActiveTab(tab.id)}
+            className={activeTab === tab.id ? "px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-sm font-medium transition" : "px-3 py-1.5 bg-slate-700 text-slate-300 rounded-lg text-sm font-medium transition hover:bg-slate-600"}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
       {/* Overview Tab */}
@@ -245,6 +232,9 @@ export default function ProjectDetailPage() {
       {/* AI Logs Tab */}
       {activeTab === "logs" && (
         <>
+          <div className="flex justify-end">
+            <button onClick={() => loadLogs()} disabled={logsLoading} className="px-3 py-1 bg-slate-700 hover:bg-slate-600 rounded text-xs text-slate-300">刷新</button>
+          </div>
           {logsLoading && (
             <div className="flex items-center justify-center py-12">
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-500"></div>
@@ -326,8 +316,12 @@ export default function ProjectDetailPage() {
       {/* V1.5: Chapter Summaries Tab */}
       {activeTab === "summaries" && (
         <>
+          <div className="flex justify-end">
+            <button onClick={() => loadV15Data("summaries", true)} disabled={v15Loading} className="px-3 py-1 bg-slate-700 hover:bg-slate-600 rounded text-xs text-slate-300">刷新</button>
+          </div>
           {v15Loading && <div className="flex items-center justify-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-500"></div></div>}
-          {!v15Loading && summaries.length === 0 && <div className="text-center py-12 text-slate-400">暂无章节摘要（接受章节后自动生成）</div>}
+          {v15Error && <div className="bg-red-900/20 border border-red-700/30 rounded-lg p-3"><p className="text-red-400 text-sm">{v15Error}</p></div>}
+          {!v15Loading && !v15Error && summaries.length === 0 && <div className="text-center py-12 text-slate-400">暂无章节摘要（接受章节后自动生成）</div>}
           {!v15Loading && summaries.length > 0 && (
             <div className="space-y-3">
               {summaries.map((s: any) => (
@@ -345,8 +339,21 @@ export default function ProjectDetailPage() {
       {/* V1.5: Story Events Tab */}
       {activeTab === "events" && (
         <>
+          <div className="flex items-center justify-between">
+            <select value={eventFilter} onChange={(e) => { setEventFilter(e.target.value); }} className="bg-slate-700 text-sm text-slate-200 rounded-lg px-3 py-1.5 border border-slate-600">
+              <option value="">全部类型</option>
+              <option value="RELATIONSHIP">关系</option>
+              <option value="CONFLICT">冲突</option>
+              <option value="DISCOVERY">发现</option>
+              <option value="TURNING_POINT">转折</option>
+              <option value="BATTLE">战斗</option>
+              <option value="DEATH">死亡</option>
+            </select>
+            <button onClick={() => loadV15Data("events", true)} disabled={v15Loading} className="px-3 py-1 bg-slate-700 hover:bg-slate-600 rounded text-xs text-slate-300">刷新</button>
+          </div>
           {v15Loading && <div className="flex items-center justify-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-500"></div></div>}
-          {!v15Loading && events.length === 0 && <div className="text-center py-12 text-slate-400">暂无故事事件</div>}
+          {v15Error && <div className="bg-red-900/20 border border-red-700/30 rounded-lg p-3"><p className="text-red-400 text-sm">{v15Error}</p></div>}
+          {!v15Loading && !v15Error && events.length === 0 && <div className="text-center py-12 text-slate-400">暂无故事事件</div>}
           {!v15Loading && events.length > 0 && (
             <div className="space-y-2">
               {events.map((e: any) => (
@@ -368,8 +375,12 @@ export default function ProjectDetailPage() {
       {/* V1.5: Character States Tab */}
       {activeTab === "characterStates" && (
         <>
+          <div className="flex justify-end">
+            <button onClick={() => loadV15Data("characterStates", true)} disabled={v15Loading} className="px-3 py-1 bg-slate-700 hover:bg-slate-600 rounded text-xs text-slate-300">刷新</button>
+          </div>
           {v15Loading && <div className="flex items-center justify-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-500"></div></div>}
-          {!v15Loading && characterStates.length === 0 && <div className="text-center py-12 text-slate-400">暂无人物状态</div>}
+          {v15Error && <div className="bg-red-900/20 border border-red-700/30 rounded-lg p-3"><p className="text-red-400 text-sm">{v15Error}</p></div>}
+          {!v15Loading && !v15Error && characterStates.length === 0 && <div className="text-center py-12 text-slate-400">暂无人物状态</div>}
           {!v15Loading && characterStates.length > 0 && (
             <div className="space-y-3">
               {characterStates.map((cs: any) => (
@@ -395,8 +406,18 @@ export default function ProjectDetailPage() {
       {/* V1.5: Foreshadowing Tab */}
       {activeTab === "foreshadowing" && (
         <>
+          <div className="flex items-center justify-between">
+            <select value={foreshadowingFilter} onChange={(e) => { setForeshadowingFilter(e.target.value); }} className="bg-slate-700 text-sm text-slate-200 rounded-lg px-3 py-1.5 border border-slate-600">
+              <option value="">全部状态</option>
+              <option value="OPEN">未回收</option>
+              <option value="RESOLVED">已回收</option>
+              <option value="ABANDONED">已放弃</option>
+            </select>
+            <button onClick={() => loadV15Data("foreshadowing", true)} disabled={v15Loading} className="px-3 py-1 bg-slate-700 hover:bg-slate-600 rounded text-xs text-slate-300">刷新</button>
+          </div>
           {v15Loading && <div className="flex items-center justify-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-500"></div></div>}
-          {!v15Loading && foreshadowingItems.length === 0 && <div className="text-center py-12 text-slate-400">暂无伏笔</div>}
+          {v15Error && <div className="bg-red-900/20 border border-red-700/30 rounded-lg p-3"><p className="text-red-400 text-sm">{v15Error}</p></div>}
+          {!v15Loading && !v15Error && foreshadowingItems.length === 0 && <div className="text-center py-12 text-slate-400">暂无伏笔</div>}
           {!v15Loading && foreshadowingItems.length > 0 && (
             <div className="space-y-2">
               {foreshadowingItems.map((f: any) => (

@@ -58,12 +58,18 @@ export class NovelOrchestrator {
     try { return await outlineGenerator.generate(projectId) } catch (e) { await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED'); throw e }
   }
 
-  async generateChapter(projectId: string, chapterNo: number) {
-    const project = await projectRepository.findById(projectId)
-    if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
-    ProjectStateGuard.assertProjectInStatus(project, ['OUTLINE_GENERATED', 'READY_FOR_NEXT_CHAPTER'], 'generateChapter')
-    try { return await chapterGenerator.generate(projectId, chapterNo) } catch (e) { await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED'); throw e }
-  }
+ async generateChapter(projectId: string, chapterNo: number) {
+   const project = await projectRepository.findById(projectId)
+   if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
+   ProjectStateGuard.assertProjectInStatus(project, ['OUTLINE_GENERATED', 'READY_FOR_NEXT_CHAPTER'], 'generateChapter')
+   try {
+     // For chapter 2+, use continuation context (summaries, events, character states, foreshadowing)
+     if (chapterNo > 1) {
+       return await this.generateNextChapter(projectId)
+     }
+     return await chapterGenerator.generate(projectId, chapterNo)
+   } catch (e) { await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED'); throw e }
+ }
 
   async reviewChapter(projectId: string, chapterNo: number) {
     const project = await projectRepository.findById(projectId)
@@ -79,24 +85,24 @@ export class NovelOrchestrator {
     try { return await polishGenerator.generate(projectId, chapterNo) } catch (e) { await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED'); throw e }
   }
 
-  async acceptChapter(projectId: string, chapterNo: number) {
-    const project = await projectRepository.findById(projectId)
-    if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
-    ProjectStateGuard.assertProjectInStatus(project, ['CHAPTER_POLISHED'], 'acceptChapter')
-    const chapter = await chapterRepository.findByProjectAndNo(projectId, chapterNo)
-    if (chapter?.polishedContent) {
-      await chapterRepository.update(projectId, chapterNo, { finalContent: chapter.polishedContent, status: 'FINAL' })
-    }
-    await projectRepository.updateStatus(projectId, 'CHAPTER_POST_PROCESSING', 'CHAPTER_POST_PROCESSING')
-    try {
-      await this.postProcessAcceptedChapter(projectId, chapterNo)
-      await projectRepository.updateStatus(projectId, 'READY_FOR_NEXT_CHAPTER', 'READY_FOR_NEXT_CHAPTER')
-      await projectRepository.update(projectId, { lastAcceptedChapterNo: chapterNo })
-    } catch (e) {
-      logger.error('Post-processing failed for chapter ' + chapterNo + ': ' + String(e))
-      await projectRepository.updateStatus(projectId, 'READY_FOR_NEXT_CHAPTER', 'READY_FOR_NEXT_CHAPTER')
-    }
-  }
+ async acceptChapter(projectId: string, chapterNo: number) {
+   const project = await projectRepository.findById(projectId)
+   if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
+   ProjectStateGuard.assertProjectInStatus(project, ['CHAPTER_POLISHED'], 'acceptChapter')
+   const chapter = await chapterRepository.findByProjectAndNo(projectId, chapterNo)
+   if (chapter?.polishedContent) {
+     await chapterRepository.update(projectId, chapterNo, { finalContent: chapter.polishedContent, status: 'FINAL' })
+   }
+   await projectRepository.updateStatus(projectId, 'CHAPTER_POST_PROCESSING', 'CHAPTER_POST_PROCESSING')
+   try {
+     await this.postProcessAcceptedChapter(projectId, chapterNo)
+     await projectRepository.updateStatus(projectId, 'READY_FOR_NEXT_CHAPTER', 'READY_FOR_NEXT_CHAPTER')
+     await projectRepository.update(projectId, { lastAcceptedChapterNo: chapterNo })
+   } catch (e) {
+     logger.error('Post-processing failed for chapter ' + chapterNo + ': ' + String(e))
+     await projectRepository.updateStatus(projectId, 'CHAPTER_POST_PROCESSING_FAILED', 'CHAPTER_POST_PROCESSING_FAILED')
+   }
+ }
 
   async generateNextChapter(projectId: string) {
     const project = await projectRepository.findById(projectId)
@@ -159,13 +165,17 @@ export class NovelOrchestrator {
     return generatedChapters
   }
 
-  async postProcessAcceptedChapter(projectId: string, chapterNo: number) {
-    logger.info('Post-processing chapter ' + chapterNo + ' for project ' + projectId)
-    try { await this.generateChapterSummary(projectId, chapterNo) } catch (e) { logger.warn('Summary generation failed: ' + String(e)) }
-    try { await this.extractStoryEvents(projectId, chapterNo) } catch (e) { logger.warn('Event extraction failed: ' + String(e)) }
-    try { await this.updateCharacterStates(projectId, chapterNo) } catch (e) { logger.warn('Character state update failed: ' + String(e)) }
-    try { await this.trackForeshadowing(projectId, chapterNo) } catch (e) { logger.warn('Foreshadowing tracking failed: ' + String(e)) }
-  }
+ async postProcessAcceptedChapter(projectId: string, chapterNo: number) {
+   logger.info('Post-processing chapter ' + chapterNo + ' for project ' + projectId)
+   const failures: string[] = []
+   try { await this.generateChapterSummary(projectId, chapterNo) } catch (e) { const msg = 'Summary: ' + String(e); failures.push(msg); logger.warn(msg) }
+   try { await this.extractStoryEvents(projectId, chapterNo) } catch (e) { const msg = 'Events: ' + String(e); failures.push(msg); logger.warn(msg) }
+   try { await this.updateCharacterStates(projectId, chapterNo) } catch (e) { const msg = 'CharacterState: ' + String(e); failures.push(msg); logger.warn(msg) }
+   try { await this.trackForeshadowing(projectId, chapterNo) } catch (e) { const msg = 'Foreshadowing: ' + String(e); failures.push(msg); logger.warn(msg) }
+   if (failures.length === 4) {
+     throw new Error('All post-processing steps failed: ' + failures.join('; '))
+   }
+ }
 
   async generateChapterSummary(projectId: string, chapterNo: number) { return chapterSummaryGenerator.generate(projectId, chapterNo) }
   async extractStoryEvents(projectId: string, chapterNo: number) { return storyEventExtractor.extract(projectId, chapterNo) }

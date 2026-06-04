@@ -1,8 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-
-const API = "http://localhost:3001/api"
+import { apiFetch } from "@/lib/api"
 
 interface LLMConfig {
   provider: string
@@ -35,15 +34,11 @@ export default function SettingsPage() {
 
   const loadConfig = async () => {
     try {
-      const res = await fetch(API + "/llm-settings")
-      const data = await res.json()
-      if (data.success) {
-        const cfg = data.data as LLMConfig
-        setProvider(cfg.provider)
-        setBaseUrl(cfg.baseUrl)
-        setApiKey(cfg.apiKey)
-        setModel(cfg.model)
-      }
+      const cfg = await apiFetch<LLMConfig>("/llm-settings")
+      setProvider(cfg.provider)
+      setBaseUrl(cfg.baseUrl)
+      setApiKey(cfg.apiKey)
+      setModel(cfg.model)
     } catch (e) {
       // ignore
     }
@@ -55,19 +50,12 @@ export default function SettingsPage() {
     setMessage("")
     setTestResult(null)
     try {
-      const res = await fetch(API + "/llm-settings", {
+      const cfg = await apiFetch<LLMConfig>("/llm-settings", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ provider, baseUrl, apiKey, model }),
       })
-      const data = await res.json()
-      if (data.success) {
-        setMessage("配置已保存")
-        const cfg = data.data as LLMConfig
-        setApiKey(cfg.apiKey)
-      } else {
-        setMessage(data.error?.message || "保存失败")
-      }
+      setMessage("配置已保存")
+      setApiKey(cfg.apiKey)
     } catch (e) {
       setMessage("保存失败")
     }
@@ -78,11 +66,8 @@ export default function SettingsPage() {
     setTesting(true)
     setTestResult(null)
     try {
-      const res = await fetch(API + "/llm-settings/test", { method: "POST" })
-      const data = await res.json()
-      if (data.success) {
-        setTestResult(data.data)
-      }
+      const result = await apiFetch<TestResult>("/llm-settings/test", { method: "POST" })
+      setTestResult(result)
     } catch (e) {
       setTestResult({ success: false, error: String(e) })
     }

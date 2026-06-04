@@ -53,13 +53,34 @@ export class ForeshadowingTracker {
       await foreshadowingRepository.createMany(projectId, chapterNo, newItems)
     }
 
+    // Hybrid matching: try id first, fall back to content matching
     for (const resolved of (data.resolvedItems || [])) {
+      let matched = false
+      // Try by id first
       if (resolved.id) {
         try {
           await foreshadowingRepository.markResolved(resolved.id, chapterNo)
+          matched = true
+          logger.info('Foreshadowing resolved by id: ' + resolved.id)
         } catch {
-          logger.warn('Failed to mark foreshadowing resolved: ' + resolved.id)
+          logger.warn('Failed to mark foreshadowing resolved by id: ' + resolved.id)
         }
+      }
+      // Fall back to content matching if id match failed or no id provided
+      if (!matched && resolved.content) {
+        const openMatch = openItems.find(f => f.content === resolved.content || f.content.includes(resolved.content) || resolved.content.includes(f.content))
+        if (openMatch) {
+          try {
+            await foreshadowingRepository.markResolved(openMatch.id, chapterNo)
+            matched = true
+            logger.info('Foreshadowing resolved by content match: ' + openMatch.id)
+          } catch {
+            logger.warn('Failed to mark foreshadowing resolved by content match: ' + openMatch.id)
+          }
+        }
+      }
+      if (!matched && resolved.content) {
+        logger.warn('Could not match resolved foreshadowing item: ' + resolved.content)
       }
     }
 

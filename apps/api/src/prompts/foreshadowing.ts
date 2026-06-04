@@ -14,7 +14,8 @@ promptService.registerTemplate('foreshadowing', `你是小说伏笔管理编辑�
   ],
   "resolvedItems": [
     {
-      "content": "回收的伏笔内容",
+      "id": "从上方未回收伏笔列表中复制的ID，如无则留空",
+      "content": "回收的伏笔内容（需与上方未回收伏笔列表中的内容一致）",
       "reason": "回收原因"
     }
   ]
