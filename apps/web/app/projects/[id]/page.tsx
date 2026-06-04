@@ -84,8 +84,8 @@ export default function ProjectDetailPage() {
   const [temporalState, setTemporalState] = useState<TemporalState | null>(null)
   const [eventLogs, setEventLogs] = useState<EventLogEntry[]>([])
   const [snapshots, setSnapshots] = useState<StateSnapshotEntry[]>([])
-  const [eventFilter, setEventFilter] = useState("")
-  const [eventImportanceFilter, setEventImportanceFilter] = useState(0)
+  const [v2EventType, setV2EventType] = useState("")
+  const [v2Importance, setV2Importance] = useState(0)
   const [selectedSnapshot, setSelectedSnapshot] = useState<StateSnapshotEntry | null>(null)
 
   useEffect(() => {
@@ -191,12 +191,12 @@ export default function ProjectDetailPage() {
 
   const loadEventLogs = useCallback(async () => {
     try {
-      const data = await api.getEventLogs(id, { eventType: eventFilter || undefined, minImportance: eventImportanceFilter || undefined, limit: 50 })
+      const data = await api.getEventLogs(id, { eventType: v2EventType || undefined, minImportance: v2Importance || undefined, limit: 50 })
       setEventLogs(data || [])
     } catch (e: any) {
       console.error("Failed to load event logs:", e)
     }
-  }, [id, eventFilter, eventImportanceFilter])
+  }, [id, v2EventType, v2Importance])
 
   const loadSnapshots = useCallback(async () => {
     try {
@@ -377,7 +377,7 @@ export default function ProjectDetailPage() {
       {activeTab === "events" && (
         <>
           <div className="flex items-center justify-between">
-            <select value={eventFilter} onChange={(e) => { setEventFilter(e.target.value); }} className="bg-slate-700 text-sm text-slate-200 rounded-lg px-3 py-1.5 border border-slate-600">
+            <select value={v2EventType} onChange={(e) => { setV2EventType(e.target.value); }} className="bg-slate-700 text-sm text-slate-200 rounded-lg px-3 py-1.5 border border-slate-600">
               <option value="">全部类型</option>
               <option value="RELATIONSHIP">关系</option>
               <option value="CONFLICT">冲突</option>
@@ -563,7 +563,7 @@ export default function ProjectDetailPage() {
               <option value="FORESHADOWING_ADD">????</option>
               <option value="FORESHADOWING_RESOLVE">????</option>
             </select>
-            <select value={eventImportanceFilter} onChange={e => setEventImportanceFilter(Number(e.target.value))} className="px-2 py-1 bg-slate-700 border border-slate-600 rounded text-sm text-slate-300">
+            <select value={v2Importance} onChange={e => setV2Importance(Number(e.target.value))} className="px-2 py-1 bg-slate-700 border border-slate-600 rounded text-sm text-slate-300">
               <option value={0}>?????</option>
               <option value={3}>3+ ????</option>
               <option value={4}>4+ ????</option>
