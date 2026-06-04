@@ -64,16 +64,7 @@ export default function ProjectsPage() {
     setLoading(false)
   }
 
-  const getNextPage = (project: Project): string => {
-    const s = project.status
-    if (s === "INIT" || s === "CONCEPT_GENERATED") return "/projects/" + project.id + "/concepts"
-    if (s === "CONCEPT_SELECTED" || s === "SETTING_GENERATED" || s === "CHARACTER_GENERATED" || s === "OUTLINE_GENERATED")
-      return "/projects/" + project.id + "/outline"
-    const chapterNo = project.lastAcceptedChapterNo || project.lastGeneratedChapterNo || 1
-    if (["CHAPTER_GENERATED", "CHAPTER_REVIEWED", "CHAPTER_POLISHED", "READY_FOR_NEXT_CHAPTER", "CHAPTER_POST_PROCESSING", "CHAPTER_POST_PROCESSED", "CHAPTER_POST_PROCESSING_FAILED", "BATCH_GENERATING"].includes(s))
-      return "/projects/" + project.id + "/chapters/" + chapterNo
-    return "/projects/" + project.id
-  }
+  const getNextPage = (project: Project): string => "/projects/" + project.id
 
   if (loading) {
     return (
@@ -87,9 +78,9 @@ export default function ProjectsPage() {
     <div className="max-w-5xl mx-auto p-6 space-y-6">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-        <h1 className="text-2xl font-bold">我的项目</h1>
-        <a href="/settings" className="text-sm text-slate-400 hover:text-slate-200">设置</a>
-      </div>
+          <h1 className="text-2xl font-bold">我的项目</h1>
+          <a href="/settings" className="text-sm text-slate-400 hover:text-slate-200">配置大模型</a>
+        </div>
         <button onClick={() => router.push("/")} className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-sm font-medium transition">
           新建项目
         </button>

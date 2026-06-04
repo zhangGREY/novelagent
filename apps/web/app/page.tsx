@@ -33,7 +33,7 @@ export default function HomePage() {
         lengthType,
         userSeedPrompt: seed || undefined,
       })
-      window.location.href = `/projects/${project.id}/concepts`
+      window.location.href = `/projects/${project.id}`
     } catch (e: any) {
       setError(e.message || "创建失败")
     } finally {
@@ -47,6 +47,10 @@ export default function HomePage() {
         <div className="text-center space-y-2">
           <h1 className="text-3xl font-bold">小说主创 Agent</h1>
           <p className="text-slate-400">你想写一本什么小说？选择一个方向，AI 会帮你完成后续构思。</p>
+          <div className="flex justify-center gap-3 pt-2">
+            <a href="/projects" className="text-sm text-slate-400 hover:text-slate-200">查看已有项目</a>
+            <a href="/settings" className="text-sm text-slate-400 hover:text-slate-200">配置大模型</a>
+          </div>
         </div>
 
         <div className="bg-slate-800/50 rounded-xl p-6 space-y-5 border border-slate-700">

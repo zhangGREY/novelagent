@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { api, apiFetch } from "@/lib/api"
 import { cleanOptionalText, cleanText, formatStage, isPlaceholderText } from "@/lib/display"
-import type { Project, Constraint, TemporalState, EventLogEntry, StateSnapshotEntry, ChapterVersionEntry } from "@/lib/types"
+import type { Project, Constraint, TemporalState, EventLogEntry, StateSnapshotEntry, LLMSettingsDto, MemoryPipelineResult } from "@/lib/types"
 
 const STATUS_LABELS: Record<string, string> = {
   INIT: "初始",
@@ -50,6 +50,11 @@ const STAGE_LABELS: Record<string, string> = {
   snapshot: "快照",
 }
 
+function parseMaybeJson(raw: any) {
+  if (!raw) return null
+  try { return typeof raw === "string" ? JSON.parse(raw) : raw } catch { return null }
+}
+
 interface AiLog {
   id: string
   stage: string
@@ -65,11 +70,35 @@ interface AiLog {
 
 type TabId = "overview" | "logs" | "summaries" | "events" | "characterStates" | "foreshadowing" | "temporalState" | "eventTimeline" | "snapshots"
 
+const WORKFLOW_STEPS = [
+  { id: "model", label: "模型配置" },
+  { id: "project", label: "项目信息" },
+  { id: "concept", label: "创意方案" },
+  { id: "setting", label: "世界观" },
+  { id: "character", label: "人物" },
+  { id: "outline", label: "大纲" },
+  { id: "chapter", label: "章节正文" },
+  { id: "review", label: "自检" },
+  { id: "polish", label: "润色" },
+  { id: "accept", label: "接受" },
+] as const
+
 export default function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>()
   const router = useRouter()
   const [project, setProject] = useState<Project | null>(null)
+  const [projects, setProjects] = useState<Project[]>([])
+  const [llmSettings, setLlmSettings] = useState<LLMSettingsDto | null>(null)
   const [constraints, setConstraints] = useState<Constraint[]>([])
+  const [setting, setSetting] = useState<any>(null)
+  const [characters, setCharacters] = useState<any[]>([])
+  const [outlines, setOutlines] = useState<any[]>([])
+  const [chapters, setChapters] = useState<any[]>([])
+  const [concepts, setConcepts] = useState<any[]>([])
+  const [currentChapter, setCurrentChapter] = useState<any>(null)
+  const [reviewData, setReviewData] = useState<any>(null)
+  const [pipelineResult, setPipelineResult] = useState<MemoryPipelineResult | null>(null)
+  const [operation, setOperation] = useState("")
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState("")
   const [activeTab, setActiveTab] = useState<TabId>("overview")
@@ -94,13 +123,62 @@ export default function ProjectDetailPage() {
   const [v2Importance, setV2Importance] = useState(0)
   const [selectedSnapshot, setSelectedSnapshot] = useState<StateSnapshotEntry | null>(null)
 
-  useEffect(() => {
+  const refreshWorkspace = useCallback(async () => {
     if (!id) return
-    Promise.all([api.getProject(id), api.getConstraints(id)])
-      .then(([p, c]) => { setProject(p as Project); setConstraints(c as Constraint[]) })
+    setLoadError("")
+    const [p, allProjects, cfg, c, conceptsData, sData, charsData, outlinesData, chaptersData, logsData] = await Promise.all([
+      api.getProject(id),
+      api.listProjects(),
+      api.getLLMSettings(),
+      api.getConstraints(id),
+      apiFetch<any[]>("/projects/" + id + "/concepts"),
+      apiFetch<any>("/projects/" + id + "/settings"),
+      apiFetch<any[]>("/projects/" + id + "/characters"),
+      apiFetch<any[]>("/projects/" + id + "/outlines"),
+      api.getChapters(id),
+      api.getLogs(id),
+    ])
+    const projectData = p as Project
+    const chapterNo = projectData.lastGeneratedChapterNo || projectData.lastAcceptedChapterNo || 1
+    const chapter = (chaptersData || []).find((ch: any) => ch.chapterNo === chapterNo) || (chaptersData || [])[0] || null
+    const logsArr = (logsData || []) as AiLog[]
+    const reviewLog = logsArr.find((l: any) => l.stage === "review" && l.parsedResult)
+
+    setProject(projectData)
+    setProjects((allProjects as Project[]) || [])
+    setLlmSettings(cfg)
+    setConstraints(c as Constraint[])
+    setConcepts(conceptsData || [])
+    setSetting(sData)
+    setCharacters(charsData || [])
+    setOutlines(outlinesData || [])
+    setChapters(chaptersData || [])
+    setCurrentChapter(chapter)
+    setLogs(logsArr)
+    setReviewData(reviewLog?.parsedResult ? parseMaybeJson(reviewLog.parsedResult) : null)
+  }, [id])
+
+  useEffect(() => {
+    setLoading(true)
+    refreshWorkspace()
       .catch((e) => { setLoadError(e.message || "加载失败") })
       .finally(() => setLoading(false))
-  }, [id])
+  }, [refreshWorkspace])
+
+  const runWorkspaceAction = async (label: string, fn: () => Promise<any>) => {
+    setOperation(label)
+    setLoadError("")
+    try {
+      const result = await fn()
+      if (label === "接受章节" && result?.pipelineResult) setPipelineResult(result.pipelineResult)
+      await refreshWorkspace()
+      return result
+    } catch (e: any) {
+      setLoadError(e.message || "操作失败")
+    } finally {
+      setOperation("")
+    }
+  }
 
   const loadV15Data = useCallback(async (tab: string, forceRefresh = false) => {
     setV15Loading(true)
@@ -205,6 +283,48 @@ export default function ProjectDetailPage() {
   const visibleLogs = showFailedLogs ? logs : logs.filter((log) => log.success)
   const failedLogCount = logs.filter((log) => !log.success).length
   const hasDirtyMetadata = [project.genre, project.style, project.lengthType, project.userSeedPrompt].some(isPlaceholderText)
+  const modelReady = !!llmSettings && (llmSettings.provider === "mock" || llmSettings.hasApiKey)
+  const latestChapterNo = project.lastGeneratedChapterNo || project.lastAcceptedChapterNo || currentChapter?.chapterNo || 1
+  const currentStatus = project.status
+  const selectedConcept = concepts.find((c: any) => c.id === project.selectedConceptId)
+  const isBusy = !!operation
+
+  const stepState = (step: string) => {
+    if (currentStatus === "FAILED" || currentStatus === "CHAPTER_POST_PROCESSING_FAILED") return step === "accept" ? "failed" : "blocked"
+    if (operation) return "running"
+    if (step === "model") return modelReady ? "done" : "active"
+    if (!modelReady) return "blocked"
+    if (step === "project") return "done"
+    if (step === "concept") return selectedConcept ? "done" : concepts.length > 0 ? "active" : "ready"
+    if (step === "setting") return setting ? "done" : selectedConcept ? "ready" : "blocked"
+    if (step === "character") return characters.length > 0 ? "done" : setting ? "ready" : "blocked"
+    if (step === "outline") return outlines.length > 0 ? "done" : characters.length > 0 ? "ready" : "blocked"
+    if (step === "chapter") return currentChapter ? "done" : outlines.length > 0 ? "ready" : "blocked"
+    if (step === "review") return reviewData ? "done" : currentStatus === "CHAPTER_GENERATED" ? "ready" : currentChapter ? "active" : "blocked"
+    if (step === "polish") return currentChapter?.polishedContent ? "done" : currentStatus === "CHAPTER_REVIEWED" ? "ready" : "blocked"
+    if (step === "accept") return currentStatus === "READY_FOR_NEXT_CHAPTER" ? "done" : currentStatus === "CHAPTER_POLISHED" ? "ready" : "blocked"
+    return "blocked"
+  }
+
+  const stateClass = (state: string) => {
+    if (state === "done") return "border-emerald-600/40 bg-emerald-900/20 text-emerald-200"
+    if (state === "active" || state === "ready") return "border-indigo-500/50 bg-indigo-900/20 text-indigo-200"
+    if (state === "failed") return "border-red-600/40 bg-red-900/20 text-red-200"
+    if (state === "running") return "border-amber-600/40 bg-amber-900/20 text-amber-200"
+    return "border-slate-700 bg-slate-800/50 text-slate-500"
+  }
+
+  const generateConcepts = () => runWorkspaceAction("生成创意", () => apiFetch("/projects/" + id + "/concepts/generate", { method: "POST" }))
+  const selectConcept = (conceptId: string) => runWorkspaceAction("选择创意", () => apiFetch("/projects/" + id + "/concepts/" + conceptId + "/select", { method: "POST" }))
+  const generateSetting = () => runWorkspaceAction("生成世界观", () => apiFetch("/projects/" + id + "/settings/generate", { method: "POST" }))
+  const generateCharacters = () => runWorkspaceAction("生成人物", () => apiFetch("/projects/" + id + "/characters/generate", { method: "POST" }))
+  const generateOutline = () => runWorkspaceAction("生成大纲", () => apiFetch("/projects/" + id + "/outlines/generate", { method: "POST" }))
+  const generateChapter = () => runWorkspaceAction("生成章节", () => apiFetch("/projects/" + id + "/chapters/generate", { method: "POST", body: JSON.stringify({ chapterNo: 1 }) }))
+  const reviewChapter = () => runWorkspaceAction("自检章节", () => apiFetch("/projects/" + id + "/chapters/" + latestChapterNo + "/review", { method: "POST" }))
+  const polishChapter = () => runWorkspaceAction("润色章节", () => apiFetch("/projects/" + id + "/chapters/" + latestChapterNo + "/polish", { method: "POST" }))
+  const acceptChapter = () => runWorkspaceAction("接受章节", () => apiFetch("/projects/" + id + "/chapters/" + latestChapterNo + "/accept", { method: "POST" }))
+  const generateNextChapter = () => runWorkspaceAction("生成下一章", () => api.generateNextChapter(id))
+  const retryPostProcess = () => runWorkspaceAction("重试后处理", () => api.retryPostProcess(id, latestChapterNo))
 
   const tabs: { id: TabId; label: string }[] = [
     { id: "overview", label: "概览" },
@@ -242,44 +362,128 @@ export default function ProjectDetailPage() {
 
       {/* Overview Tab */}
       {activeTab === "overview" && (
-        <>
-          <div className="bg-slate-800/50 rounded-xl p-5 space-y-3 border border-slate-700">
+        <div className="space-y-5">
+          <div className="bg-slate-800/50 rounded-xl p-4 border border-slate-700 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-sm text-slate-400">当前模型</div>
+                <div className={modelReady ? "text-emerald-300 text-sm" : "text-amber-300 text-sm"}>
+                  {llmSettings ? llmSettings.provider + " / " + llmSettings.model : "加载中"}
+                  {llmSettings?.provider === "openai" && !llmSettings.hasApiKey ? "（缺少 API Key）" : ""}
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <select value={id} onChange={(e) => router.push("/projects/" + e.target.value)} className="bg-slate-700 text-sm text-slate-200 rounded-lg px-3 py-2 border border-slate-600">
+                  {projects.map((p) => <option key={p.id} value={p.id}>{cleanText(p.title, cleanText(p.genre, "未命名项目"))}</option>)}
+                </select>
+                <button onClick={() => router.push("/")} className="px-3 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg text-sm">新建项目</button>
+                <button onClick={() => router.push("/settings")} className="px-3 py-2 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-sm">配置模型</button>
+              </div>
+            </div>
+          </div>
+
+          {loadError && (
+            <div className="rounded-lg border border-red-700/30 bg-red-900/20 p-3 text-sm text-red-300">{loadError}</div>
+          )}
+
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+            {WORKFLOW_STEPS.map((step, index) => {
+              const state = stepState(step.id)
+              return (
+                <div key={step.id} className={"rounded-lg border p-3 " + stateClass(state)}>
+                  <div className="text-xs opacity-70">{index + 1}</div>
+                  <div className="text-sm font-medium">{step.label}</div>
+                </div>
+              )
+            })}
+          </div>
+
+          <section className="bg-slate-800/50 rounded-xl p-5 border border-slate-700 space-y-3">
+            <h2 className="text-lg font-semibold text-indigo-300">项目信息</h2>
             <div className="grid grid-cols-2 gap-3 text-sm">
               <div><span className="text-slate-400">题材：</span>{cleanText(project.genre)}</div>
               <div><span className="text-slate-400">风格：</span>{cleanText(project.style)}</div>
               <div><span className="text-slate-400">篇幅：</span>{cleanText(project.lengthType)}</div>
-              <div><span className="text-slate-400">灵感：</span>{cleanText(project.userSeedPrompt, "无")}</div>
+              <div><span className="text-slate-400">当前章节：</span>第 {latestChapterNo} 章</div>
+              <div className="col-span-2"><span className="text-slate-400">灵感：</span>{cleanText(project.userSeedPrompt, "无")}</div>
             </div>
-            {hasDirtyMetadata && (
-              <div className="rounded-lg border border-amber-600/30 bg-amber-900/20 px-3 py-2 text-xs text-amber-200">
-                这条项目的基础信息包含历史占位符，已在界面中隐藏为“未填写”。可在后续项目编辑中补全真实题材、风格和灵感。
-              </div>
-            )}
-          </div>
+            {hasDirtyMetadata && <div className="rounded-lg border border-amber-600/30 bg-amber-900/20 px-3 py-2 text-xs text-amber-200">这条项目的基础信息包含历史占位符，已在界面中隐藏为“未填写”。</div>}
+          </section>
 
-          {constraints.length > 0 && (
-            <div className="space-y-2">
-              <h3 className="text-sm font-medium text-slate-400">用户约束</h3>
-              <div className="flex flex-wrap gap-2">
-                {constraints.map((c) => (
-                  <span key={c.id} className="px-2 py-1 rounded-md text-xs bg-slate-700 text-slate-300">{c.content}</span>
+          {!modelReady && (
+            <section className="bg-amber-900/20 rounded-xl p-5 border border-amber-700/30 space-y-3">
+              <h2 className="text-lg font-semibold text-amber-300">先配置真实模型</h2>
+              <p className="text-sm text-slate-300">当前模型配置不可用。请填写 Base URL、API Key 和 Model，测试通过后再开始生成。</p>
+              <button onClick={() => router.push("/settings")} className="w-full py-2.5 bg-amber-600 hover:bg-amber-500 rounded-lg text-sm font-medium">去配置模型</button>
+            </section>
+          )}
+
+          <section className="bg-slate-800/50 rounded-xl p-5 border border-slate-700 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-semibold text-indigo-300">创意方案</h2>
+              <button onClick={generateConcepts} disabled={!modelReady || isBusy} className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-600 rounded-lg text-sm">{operation === "生成创意" ? "生成中..." : concepts.length ? "重新生成" : "生成创意"}</button>
+            </div>
+            {concepts.length === 0 ? <p className="text-sm text-slate-500">暂无创意方案。</p> : (
+              <div className="space-y-2">
+                {concepts.map((c: any, i: number) => (
+                  <div key={c.id} className={"rounded-lg p-3 border " + (c.id === project.selectedConceptId ? "border-emerald-600/40 bg-emerald-900/20" : "border-slate-700 bg-slate-700/40")}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <div className="font-medium text-sm">方案 {i + 1}：{c.title}</div>
+                        <div className="text-xs text-slate-400 mt-1">{c.logline}</div>
+                      </div>
+                      <button onClick={() => selectConcept(c.id)} disabled={isBusy || c.id === project.selectedConceptId} className="shrink-0 px-3 py-1 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-600 rounded text-xs">{c.id === project.selectedConceptId ? "已选择" : "选择"}</button>
+                    </div>
+                  </div>
                 ))}
               </div>
+            )}
+          </section>
+
+          <section className="grid gap-4 md:grid-cols-3">
+            <div className="bg-slate-800/50 rounded-xl p-4 border border-slate-700 space-y-2">
+              <h3 className="font-semibold text-indigo-300">世界观</h3>
+              <p className="text-sm text-slate-400 line-clamp-4">{setting?.worldview || "选择创意后生成世界观。"}</p>
+              <button onClick={generateSetting} disabled={!modelReady || !selectedConcept || isBusy} className="w-full py-2 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-600 rounded-lg text-sm">{operation === "生成世界观" ? "生成中..." : setting ? "重新生成" : "生成世界观"}</button>
             </div>
-          )}
+            <div className="bg-slate-800/50 rounded-xl p-4 border border-slate-700 space-y-2">
+              <h3 className="font-semibold text-indigo-300">人物</h3>
+              <p className="text-sm text-slate-400">已生成 {characters.length} 个角色。</p>
+              <button onClick={generateCharacters} disabled={!modelReady || !setting || isBusy} className="w-full py-2 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-600 rounded-lg text-sm">{operation === "生成人物" ? "生成中..." : characters.length ? "重新生成" : "生成人物"}</button>
+            </div>
+            <div className="bg-slate-800/50 rounded-xl p-4 border border-slate-700 space-y-2">
+              <h3 className="font-semibold text-indigo-300">大纲</h3>
+              <p className="text-sm text-slate-400">已生成 {outlines.length} 章大纲。</p>
+              <button onClick={generateOutline} disabled={!modelReady || characters.length === 0 || isBusy} className="w-full py-2 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-600 rounded-lg text-sm">{operation === "生成大纲" ? "生成中..." : outlines.length ? "重新生成" : "生成大纲"}</button>
+              {outlines.length > 0 && <button onClick={() => router.push("/projects/" + id + "/outline")} className="w-full py-2 bg-slate-700 hover:bg-slate-600 rounded-lg text-sm">编辑大纲</button>}
+            </div>
+          </section>
 
-          {action && (
-            <button onClick={() => router.push(action.href)}
-              className="w-full py-3 bg-indigo-600 hover:bg-indigo-500 rounded-lg font-medium transition">
-              {action.label}
-            </button>
-          )}
+          <section className="bg-slate-800/50 rounded-xl p-5 border border-slate-700 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-lg font-semibold text-indigo-300">章节创作</h2>
+              {currentChapter && <button onClick={() => router.push("/projects/" + id + "/chapters/" + latestChapterNo)} className="text-sm text-indigo-300 hover:text-indigo-200">查看章节详情</button>}
+            </div>
+            {currentChapter ? (
+              <div className="rounded-lg bg-slate-700/40 p-3">
+                <div className="text-sm font-medium">第 {currentChapter.chapterNo} 章：{currentChapter.title}</div>
+                <p className="text-xs text-slate-400 mt-1 line-clamp-4">{currentChapter.finalContent || currentChapter.polishedContent || currentChapter.content}</p>
+              </div>
+            ) : <p className="text-sm text-slate-500">暂无章节正文。</p>}
+            <div className="grid gap-2 md:grid-cols-5">
+              {!currentChapter && <button onClick={generateChapter} disabled={!modelReady || outlines.length === 0 || isBusy} className="py-2 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-600 rounded-lg text-sm">{operation === "生成章节" ? "生成中..." : "生成第一章"}</button>}
+              {currentStatus === "CHAPTER_GENERATED" && <button onClick={reviewChapter} disabled={isBusy} className="py-2 bg-amber-600 hover:bg-amber-500 disabled:bg-slate-600 rounded-lg text-sm">{operation === "自检章节" ? "自检中..." : "自检"}</button>}
+              {currentStatus === "CHAPTER_REVIEWED" && <button onClick={polishChapter} disabled={isBusy} className="py-2 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-600 rounded-lg text-sm">{operation === "润色章节" ? "润色中..." : "润色"}</button>}
+              {currentStatus === "CHAPTER_POLISHED" && <button onClick={acceptChapter} disabled={isBusy} className="py-2 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-600 rounded-lg text-sm">{operation === "接受章节" ? "接受中..." : "接受"}</button>}
+              {currentStatus === "READY_FOR_NEXT_CHAPTER" && <button onClick={generateNextChapter} disabled={isBusy} className="py-2 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-600 rounded-lg text-sm">{operation === "生成下一章" ? "生成中..." : "生成下一章"}</button>}
+              {currentStatus === "CHAPTER_POST_PROCESSING_FAILED" && <button onClick={retryPostProcess} disabled={isBusy} className="py-2 bg-red-600 hover:bg-red-500 disabled:bg-slate-600 rounded-lg text-sm">{operation === "重试后处理" ? "重试中..." : "重试后处理"}</button>}
+            </div>
+            {reviewData && <div className="rounded-lg border border-amber-700/30 bg-amber-900/20 p-3 text-sm text-amber-100">自检完成：总分 {reviewData.overallScore || "-"}，可继续润色。</div>}
+            {pipelineResult && <div className="rounded-lg border border-emerald-700/30 bg-emerald-900/20 p-3 text-sm text-emerald-100">后处理完成：事件 {pipelineResult.eventLogCount} 条，角色状态 {pipelineResult.characterStateCount} 条，伏笔 {pipelineResult.foreshadowingCount} 条。</div>}
+          </section>
 
-          <button onClick={() => router.push("/projects")}
-            className="w-full py-2 text-slate-400 hover:text-slate-200 text-sm transition">
-            返回项目列表
-          </button>
-        </>
+          <button onClick={() => router.push("/projects")} className="w-full py-2 text-slate-400 hover:text-slate-200 text-sm transition">返回项目列表</button>
+        </div>
       )}
 
       {/* AI Logs Tab */}

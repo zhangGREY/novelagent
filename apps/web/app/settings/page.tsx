@@ -1,31 +1,21 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { apiFetch } from "@/lib/api"
-
-interface LLMConfig {
-  provider: string
-  model: string
-  apiKey: string
-  baseUrl: string
-}
-
-interface TestResult {
-  success: boolean
-  error?: string
-  model?: string
-}
+import { api } from "@/lib/api"
+import type { LLMSettingsDto, LLMSettingsTestResult } from "@/lib/types"
 
 export default function SettingsPage() {
   const [provider, setProvider] = useState("mock")
   const [baseUrl, setBaseUrl] = useState("https://api.openai.com/v1")
   const [apiKey, setApiKey] = useState("")
   const [model, setModel] = useState("mock-model")
+  const [hasApiKey, setHasApiKey] = useState(false)
+  const [apiKeyMasked, setApiKeyMasked] = useState("")
   const [showKey, setShowKey] = useState(false)
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
   const [message, setMessage] = useState("")
-  const [testResult, setTestResult] = useState<TestResult | null>(null)
+  const [testResult, setTestResult] = useState<LLMSettingsTestResult | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -34,11 +24,13 @@ export default function SettingsPage() {
 
   const loadConfig = async () => {
     try {
-      const cfg = await apiFetch<LLMConfig>("/llm-settings")
+      const cfg = await api.getLLMSettings()
       setProvider(cfg.provider)
       setBaseUrl(cfg.baseUrl)
-      setApiKey(cfg.apiKey)
+      setApiKey("")
       setModel(cfg.model)
+      setHasApiKey(cfg.hasApiKey)
+      setApiKeyMasked(cfg.apiKeyMasked || "")
     } catch (e) {
       // ignore
     }
@@ -50,12 +42,11 @@ export default function SettingsPage() {
     setMessage("")
     setTestResult(null)
     try {
-      const cfg = await apiFetch<LLMConfig>("/llm-settings", {
-        method: "PUT",
-        body: JSON.stringify({ provider, baseUrl, apiKey, model }),
-      })
+      const cfg: LLMSettingsDto = await api.saveLLMSettings({ provider, baseUrl, apiKey, model })
       setMessage("配置已保存")
-      setApiKey(cfg.apiKey)
+      setApiKey("")
+      setHasApiKey(cfg.hasApiKey)
+      setApiKeyMasked(cfg.apiKeyMasked || "")
     } catch (e) {
       setMessage("保存失败")
     }
@@ -66,7 +57,7 @@ export default function SettingsPage() {
     setTesting(true)
     setTestResult(null)
     try {
-      const result = await apiFetch<TestResult>("/llm-settings/test", { method: "POST" })
+      const result = await api.testLLMSettings({ provider, baseUrl, apiKey, model })
       setTestResult(result)
     } catch (e) {
       setTestResult({ success: false, error: String(e) })
@@ -85,8 +76,17 @@ export default function SettingsPage() {
   return (
     <div className="max-w-2xl mx-auto p-6 space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">LLM 配置</h1>
+        <div>
+          <h1 className="text-2xl font-bold">大模型配置</h1>
+          <p className="text-sm text-slate-400 mt-1">保存后会用于所有项目生成，API 重启后仍然生效。</p>
+        </div>
         <a href="/projects" className="text-sm text-slate-400 hover:text-slate-200 transition">返回</a>
+      </div>
+
+      <div className={"rounded-xl p-4 border " + (provider === "mock" || hasApiKey ? "bg-emerald-900/20 border-emerald-700/30" : "bg-amber-900/20 border-amber-700/30")}>
+        <div className="text-sm font-medium">{provider === "mock" || hasApiKey ? "模型配置可用" : "需要填写 API Key"}</div>
+        <div className="text-xs text-slate-400 mt-1">{provider} / {model} / {baseUrl}</div>
+        {apiKeyMasked && <div className="text-xs text-slate-500 mt-1">已保存 Key：{apiKeyMasked}</div>}
       </div>
 
       <div className="bg-slate-800/50 rounded-xl p-6 space-y-5 border border-slate-700">
@@ -106,7 +106,7 @@ export default function SettingsPage() {
         <div>
           <label className="block text-sm font-medium mb-2 text-slate-300">API Key</label>
           <div className="relative">
-            <input type={showKey ? "text" : "password"} value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="sk-..." className="w-full bg-slate-700 rounded-lg px-3 py-2 pr-16 text-sm border border-slate-600 focus:border-indigo-500 outline-none" />
+            <input type={showKey ? "text" : "password"} value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={hasApiKey ? "留空则继续使用已保存的 Key" : "输入 API Key"} className="w-full bg-slate-700 rounded-lg px-3 py-2 pr-16 text-sm border border-slate-600 focus:border-indigo-500 outline-none" />
             <button type="button" onClick={() => setShowKey(!showKey)} className="absolute right-2 top-1/2 -translate-y-1/2 px-2 py-1 text-xs text-slate-400 hover:text-slate-200 transition">{showKey ? "隐藏" : "显示"}</button>
           </div>
         </div>
@@ -127,7 +127,7 @@ export default function SettingsPage() {
 
         {testResult && (
           <div className={"rounded-lg p-4 text-sm " + (testResult.success ? "bg-green-900/20 border border-green-700/30 text-green-400" : "bg-red-900/20 border border-red-700/30 text-red-400")}>
-            {testResult.success ? "连接成功 (model: " + testResult.model + ")" : "连接失败: " + testResult.error}
+            {testResult.success ? "连接成功（" + testResult.provider + " / " + testResult.model + "）" : "连接失败: " + testResult.error}
           </div>
         )}
       </div>

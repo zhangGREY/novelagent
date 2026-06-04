@@ -451,3 +451,13 @@ model LiveStateCache {
 
   @@index([projectId])
 }
+
+model LLMSettings {
+  id        String   @id @default("default")
+  provider  String   @default("mock")
+  model     String   @default("mock-model")
+  apiKey    String   @default("")
+  baseUrl   String   @default("https://api.openai.com/v1")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}

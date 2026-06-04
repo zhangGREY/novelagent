@@ -1,4 +1,4 @@
-import type { Project, Constraint, ChapterSummary, StoryEvent, CharacterState, ForeshadowingItem, TemporalState, EventLogEntry, StateSnapshotEntry, ChapterVersionEntry, MemoryPipelineResult } from "./types"
+import type { Project, Constraint, ChapterSummary, StoryEvent, CharacterState, ForeshadowingItem, TemporalState, EventLogEntry, StateSnapshotEntry, ChapterVersionEntry, MemoryPipelineResult, LLMSettingsDto, LLMSettingsTestResult, UpdateLLMSettingsInput } from "./types"
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api'
 
@@ -20,6 +20,10 @@ export const api = {
   getConstraints: (id: string) => apiFetch<Constraint[]>('/projects/' + id + '/constraints'),
   addConstraint: (id: string, input: any) => apiFetch<any>('/projects/' + id + '/constraints', { method: 'POST', body: JSON.stringify(input) }),
   getLogs: (id: string) => apiFetch<any[]>('/projects/' + id + '/logs'),
+  getLLMSettings: () => apiFetch<LLMSettingsDto>('/llm-settings'),
+  saveLLMSettings: (input: UpdateLLMSettingsInput) => apiFetch<LLMSettingsDto>('/llm-settings', { method: 'PUT', body: JSON.stringify(input) }),
+  testLLMSettings: (input?: UpdateLLMSettingsInput) => apiFetch<LLMSettingsTestResult>('/llm-settings/test', { method: 'POST', body: JSON.stringify(input || {}) }),
+  getChapters: (id: string) => apiFetch<any[]>('/projects/' + id + '/chapters'),
   // V1.5 continuation APIs
   generateNextChapter: (id: string) => apiFetch<any>('/projects/' + id + '/chapters/next', { method: 'POST' }),
   batchGenerateChapters: (id: string, count: 1 | 3 | 5, autoAcceptPolished = true) =>

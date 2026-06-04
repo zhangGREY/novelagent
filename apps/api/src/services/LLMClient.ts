@@ -40,7 +40,7 @@ const MOCK_RESPONSES: Record<string, string> = {
 class LLMClient {
   async generate(input: LLMGenerateInput): Promise<LLMGenerateOutput> {
     const startTime = Date.now()
-    const config = llmConfigStore.getConfig()
+    const config = await llmConfigStore.getActiveConfig()
     if (config.provider === 'mock') return this.mockGenerate(input, startTime)
     return withRetry(async () => {
       if (config.provider === 'openai') return this.openaiGenerate(input, startTime)
@@ -53,7 +53,7 @@ class LLMClient {
     return { rawText: mockResponse, modelName: 'mock-model', provider: 'mock', durationMs: Date.now() - startTime }
   }
   private async openaiGenerate(input: LLMGenerateInput, startTime: number): Promise<LLMGenerateOutput> {
-    const config = llmConfigStore.getConfig()
+    const config = await llmConfigStore.getActiveConfig()
     const apiKey = config.apiKey
     const baseUrl = config.baseUrl
     const model = input.model || config.model

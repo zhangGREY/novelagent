@@ -178,3 +178,26 @@ export interface MemoryPipelineResult {
   liveStateCacheUpdated: boolean
   errors: string[]
 }
+
+export interface LLMSettingsDto {
+  provider: string
+  model: string
+  baseUrl: string
+  hasApiKey: boolean
+  apiKeyMasked?: string
+  updatedAt?: string
+}
+
+export interface UpdateLLMSettingsInput {
+  provider?: string
+  model?: string
+  baseUrl?: string
+  apiKey?: string
+}
+
+export interface LLMSettingsTestResult {
+  success: boolean
+  error?: string
+  model?: string
+  provider?: string
+}
