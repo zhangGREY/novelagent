@@ -35,6 +35,11 @@ model NovelProject {
   storyEvents            StoryEvent[]
   characterStates        CharacterState[]
   foreshadowingItems     ForeshadowingItem[]
+  temporalState          TemporalState?
+  eventLogs              EventLog[]
+  snapshots              StateSnapshot[]
+  chapterVersions        ChapterVersion[]
+  liveStateCache         LiveStateCache?
 }
 
 model NovelConcept {
@@ -150,6 +155,7 @@ model NovelChapter {
 
   project         NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
   reviews         ChapterReview[]
+  versions        ChapterVersion[]
 
   @@index([projectId])
   @@unique([projectId, chapterNo])
@@ -318,4 +324,130 @@ model ForeshadowingItem {
   @@index([projectId])
   @@index([projectId, status])
   @@index([projectId, createdChapterNo])
+}
+
+model TemporalState {
+  id                    String   @id @default(cuid())
+  projectId             String   @unique
+
+  currentChapterNo      Int      @default(0)
+  currentVolumeNo       Int?
+
+  globalStorySummary    String   @default("")
+  currentVolumeSummary  String?
+  currentArcSummary     String?
+
+  activeConflicts       String?
+  activeForeshadowing   String?
+  activeCharacters      String?
+  currentLocations      String?
+  worldState            String?
+  powerSystemState      String?
+  relationshipState     String?
+
+  lastEventId           String?
+  lastSnapshotId        String?
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  project               NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+model EventLog {
+  id                  String   @id @default(cuid())
+  projectId           String
+  chapterNo           Int
+  sceneNo             Int?
+
+  eventType           String
+  title               String
+  detail              String
+
+  participants        String?
+  relatedCharacters   String?
+  relatedLocations    String?
+  relatedFactions     String?
+  relatedForeshadowing String?
+
+  cause               String?
+  consequence         String?
+  impactScope         String?
+  importance          Int      @default(3)
+
+  source              String   @default("chapter_accept")
+  sourceId            String?
+
+  createdAt           DateTime @default(now())
+
+  project             NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, chapterNo])
+  @@index([projectId, eventType])
+  @@index([projectId, importance])
+}
+
+model StateSnapshot {
+  id              String   @id @default(cuid())
+  projectId       String
+
+  snapshotType    String
+  chapterNo       Int
+  volumeNo        Int?
+
+  title           String
+  summary         String
+  stateData       String
+
+  includedEvents  String?
+  includedChapters String?
+
+  createdBy       String   @default("system")
+  createdAt       DateTime @default(now())
+
+  project         NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, chapterNo])
+  @@index([projectId, snapshotType])
+}
+
+model ChapterVersion {
+  id              String   @id @default(cuid())
+  projectId       String
+  chapterId       String
+  chapterNo       Int
+
+  versionNo       Int
+  versionType     String
+  title           String?
+  content         String
+
+  changeReason    String?
+  source          String   @default("system")
+
+  createdAt       DateTime @default(now())
+
+  project         NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  chapter         NovelChapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@unique([chapterId, versionNo])
+  @@index([projectId, chapterNo])
+}
+
+model LiveStateCache {
+  id          String   @id @default(cuid())
+  projectId   String   @unique
+
+  cacheData   String   @default("{}")
+  expiresAt   DateTime?
+  version     Int      @default(1)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project     NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
 }
