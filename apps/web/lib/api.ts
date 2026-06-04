@@ -1,4 +1,4 @@
-import type { Project, Constraint, ChapterSummary, StoryEvent, CharacterState, ForeshadowingItem } from "./types"
+import type { Project, Constraint, ChapterSummary, StoryEvent, CharacterState, ForeshadowingItem, TemporalState, EventLogEntry, StateSnapshotEntry, ChapterVersionEntry, MemoryPipelineResult } from "./types"
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api'
 
@@ -44,4 +44,25 @@ export const api = {
     const qs = status ? '?status=' + status : ''
     return apiFetch<any[]>('/projects/' + id + '/foreshadowing' + qs)
   },
+  // V2.0 APIs
+  getTemporalState: (id: string) => apiFetch<TemporalState>('/projects/' + id + '/temporal-state'),
+  rebuildTemporalState: (id: string) => apiFetch<TemporalState>('/projects/' + id + '/temporal-state/rebuild', { method: 'POST' }),
+  getEventLogs: (id: string, filters?: any) => {
+    const params = new URLSearchParams()
+    if (filters?.chapterNo) params.set('chapterNo', String(filters.chapterNo))
+    if (filters?.eventType) params.set('eventType', filters.eventType)
+    if (filters?.minImportance) params.set('minImportance', String(filters.minImportance))
+    if (filters?.characterName) params.set('characterName', filters.characterName)
+    if (filters?.limit) params.set('limit', String(filters.limit))
+    const qs = params.toString()
+    return apiFetch<EventLogEntry[]>('/projects/' + id + '/event-logs' + (qs ? '?' + qs : ''))
+  },
+  getEventLog: (id: string, eventId: string) => apiFetch<EventLogEntry>('/projects/' + id + '/event-logs/' + eventId),
+  getSnapshots: (id: string) => apiFetch<StateSnapshotEntry[]>('/projects/' + id + '/snapshots'),
+  createSnapshot: (id: string, input: any) => apiFetch<StateSnapshotEntry>('/projects/' + id + '/snapshots', { method: 'POST', body: JSON.stringify(input) }),
+  getSnapshot: (id: string, snapshotId: string) => apiFetch<StateSnapshotEntry>('/projects/' + id + '/snapshots/' + snapshotId),
+  getChapterVersions: (id: string, chapterNo: number) => apiFetch<ChapterVersionEntry[]>('/projects/' + id + '/chapters/' + chapterNo + '/versions'),
+  restoreChapterVersion: (id: string, chapterNo: number, versionId: string) => apiFetch<any>('/projects/' + id + '/chapters/' + chapterNo + '/versions/' + versionId + '/restore', { method: 'POST' }),
+  getLiveStateCache: (id: string) => apiFetch<any>('/projects/' + id + '/live-state-cache'),
+  refreshLiveStateCache: (id: string) => apiFetch<any>('/projects/' + id + '/live-state-cache/refresh', { method: 'POST' }),
 }

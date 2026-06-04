@@ -93,3 +93,88 @@ export interface ForeshadowingItem {
   status: "OPEN" | "RESOLVED" | "ABANDONED"
   createdAt: string
 }
+
+export interface TemporalState {
+  id: string
+  projectId: string
+  currentChapterNo: number
+  currentVolumeNo?: number
+  globalStorySummary: string
+  currentVolumeSummary?: string
+  currentArcSummary?: string
+  activeConflicts: any[]
+  activeForeshadowing: any[]
+  activeCharacters: any[]
+  currentLocations: any[]
+  worldState: any
+  powerSystemState?: any
+  relationshipState: any
+  lastEventId?: string
+  lastSnapshotId?: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface EventLogEntry {
+  id: string
+  projectId: string
+  chapterNo: number
+  sceneNo?: number
+  eventType: string
+  title: string
+  detail: string
+  participants: string[]
+  relatedCharacters: string[]
+  relatedLocations: string[]
+  relatedFactions: string[]
+  relatedForeshadowing: string[]
+  cause?: string
+  consequence?: string
+  impactScope?: string
+  importance: number
+  source: string
+  sourceId?: string
+  createdAt: string
+}
+
+export interface StateSnapshotEntry {
+  id: string
+  projectId: string
+  snapshotType: string
+  chapterNo: number
+  volumeNo?: number
+  title: string
+  summary: string
+  stateData: any
+  includedEvents: any[]
+  includedChapters: any[]
+  createdBy: string
+  createdAt: string
+}
+
+export interface ChapterVersionEntry {
+  id: string
+  projectId: string
+  chapterId: string
+  chapterNo: number
+  versionNo: number
+  versionType: string
+  title?: string
+  content: string
+  changeReason?: string
+  source: string
+  createdAt: string
+}
+
+export interface MemoryPipelineResult {
+  chapterVersionCreated: boolean
+  chapterSummaryId?: string
+  eventLogCount: number
+  characterStateCount: number
+  foreshadowingCount: number
+  temporalStateUpdated: boolean
+  snapshotCreated: boolean
+  snapshotId?: string
+  liveStateCacheUpdated: boolean
+  errors: string[]
+}
