@@ -77,7 +77,7 @@ export default function HomePage() {
             <label className="block text-sm font-medium mb-2 text-slate-300">题材</label>
             <div className="flex flex-wrap gap-2">
               {GENRES.map((g) => (
-                <button key={g} onClick={() => setGenre(g)}
+                <button key={g} type="button" onClick={() => setGenre(g)}
                   className={`px-3 py-1.5 rounded-lg text-sm transition ${genre === g ? "bg-indigo-600 text-white" : "bg-slate-700 text-slate-300 hover:bg-slate-600"}`}>
                   {g}
                 </button>
@@ -94,7 +94,7 @@ export default function HomePage() {
             <label className="block text-sm font-medium mb-2 text-slate-300">风格</label>
             <div className="flex flex-wrap gap-2">
               {STYLES.map((s) => (
-                <button key={s} onClick={() => setStyle(s)}
+                <button key={s} type="button" onClick={() => setStyle(s)}
                   className={`px-3 py-1.5 rounded-lg text-sm transition ${style === s ? "bg-indigo-600 text-white" : "bg-slate-700 text-slate-300 hover:bg-slate-600"}`}>
                   {s}
                 </button>
@@ -111,7 +111,7 @@ export default function HomePage() {
             <label className="block text-sm font-medium mb-2 text-slate-300">篇幅</label>
             <div className="flex gap-2">
               {LENGTHS.map((l) => (
-                <button key={l} onClick={() => setLengthType(l)}
+                <button key={l} type="button" onClick={() => setLengthType(l)}
                   className={`px-3 py-1.5 rounded-lg text-sm transition ${lengthType === l ? "bg-indigo-600 text-white" : "bg-slate-700 text-slate-300 hover:bg-slate-600"}`}>
                   {l}
                 </button>

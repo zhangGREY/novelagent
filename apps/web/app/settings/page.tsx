@@ -121,8 +121,8 @@ export default function SettingsPage() {
         )}
 
         <div className="flex gap-3">
-          <button onClick={handleSave} disabled={saving} className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-600 rounded-lg text-sm font-medium transition">{saving ? "保存中..." : "保存配置"}</button>
-          <button onClick={handleTest} disabled={testing} className="flex-1 py-2.5 bg-slate-700 hover:bg-slate-600 disabled:bg-slate-600 border border-slate-600 rounded-lg text-sm font-medium transition">{testing ? "测试中..." : "测试连接"}</button>
+          <button type="button" onClick={handleSave} disabled={saving} className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-600 rounded-lg text-sm font-medium transition">{saving ? "保存中..." : "保存配置"}</button>
+          <button type="button" onClick={handleTest} disabled={testing} className="flex-1 py-2.5 bg-slate-700 hover:bg-slate-600 disabled:bg-slate-600 border border-slate-600 rounded-lg text-sm font-medium transition">{testing ? "测试中..." : "测试连接"}</button>
         </div>
 
         {testResult && (
