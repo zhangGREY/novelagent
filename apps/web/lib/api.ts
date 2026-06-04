@@ -7,7 +7,14 @@ export async function apiFetch<T>(path: string, options?: RequestInit): Promise<
     headers: { 'Content-Type': 'application/json', ...options?.headers },
     ...options,
   })
-  const data = await res.json()
+  const text = await res.text()
+  let data: any
+  try {
+    data = text ? JSON.parse(text) : {}
+  } catch {
+    throw new Error('API 返回非 JSON 响应，请检查服务地址：' + API_BASE + path)
+  }
+  if (!res.ok) throw new Error(data.error?.message || 'API 请求失败：HTTP ' + res.status)
   if (!data.success) throw new Error(data.error?.message || 'API Error')
   return data.data as T
 }
