@@ -34,7 +34,7 @@ function parseJson(raw: any) {
   try { return typeof raw === "string" ? JSON.parse(raw) : raw } catch { return null }
 }
 
-const VERSION_LABELS: Record<string, string> = { RAW_GENERATED: "????", POLISHED: "AI??", ACCEPTED: "???", MANUAL_EDIT: "????", REGENERATED: "????", RESTORED: "???" }
+const VERSION_LABELS: Record<string, string> = { RAW_GENERATED: "原始生成", POLISHED: "AI润色", ACCEPTED: "已接受", MANUAL_EDIT: "手动编辑", REGENERATED: "重新生成", RESTORED: "已恢复" }
 
 export default function ChapterPage() {
   const { id, chapterNo } = useParams<{ id: string; chapterNo: string }>()
@@ -305,8 +305,8 @@ export default function ChapterPage() {
       {/* Version History */}
       <div className="bg-slate-800/50 rounded-xl p-4 border border-slate-700 space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-medium text-slate-300">???? ({versions.length})</h3>
-          <button onClick={() => setShowVersions(!showVersions)} className="text-xs text-indigo-400 hover:text-indigo-300">{showVersions ? "??" : "??"}</button>
+          <h3 className="text-sm font-medium text-slate-300">版本历史 ({versions.length})</h3>
+          <button onClick={() => setShowVersions(!showVersions)} className="text-xs text-indigo-400 hover:text-indigo-300">{showVersions ? "收起" : "展开"}</button>
         </div>
         {showVersions && versions.length > 0 && (
           <div className="space-y-2">
@@ -320,7 +320,7 @@ export default function ChapterPage() {
                 <div className="flex items-center gap-2">
                   <span className="text-xs text-slate-500">{new Date(v.createdAt).toLocaleString()}</span>
                   {v.versionType !== "ACCEPTED" && v.versionType !== "RESTORED" && restoreConfirm !== v.id && (
-                    <button onClick={() => setRestoreConfirm(v.id)} className="text-xs text-amber-400 hover:text-amber-300">??</button>
+                    <button onClick={() => setRestoreConfirm(v.id)} className="text-xs text-amber-400 hover:text-amber-300">恢复</button>
                   )}
                 </div>
               </div>
@@ -328,7 +328,7 @@ export default function ChapterPage() {
           </div>
         )}
         {showVersions && versions.length === 0 && (
-          <p className="text-xs text-slate-500 text-center py-2">??????</p>
+          <p className="text-xs text-slate-500 text-center py-2">确认恢复此版本</p>
         )}
       </div>
 
@@ -336,11 +336,11 @@ export default function ChapterPage() {
       {restoreConfirm && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
           <div className="bg-slate-800 rounded-xl p-6 border border-slate-600 max-w-md mx-4">
-            <h3 className="text-lg font-semibold mb-3">???????</h3>
-            <p className="text-sm text-slate-400 mb-4">?????????????????????</p>
+            <h3 className="text-lg font-semibold mb-3">Pipeline 执行结果</h3>
+            <p className="text-sm text-slate-400 mb-4">接受章节后系统自动执行以下后处理步骤</p>
             <div className="flex gap-3">
-              <button onClick={async () => { try { await api.restoreChapterVersion(id, no, restoreConfirm); setRestoreConfirm(null); await load() } catch (e: any) { setError(e.message) } }} className="flex-1 py-2 bg-amber-600 hover:bg-amber-500 rounded-lg text-sm font-medium transition">????</button>
-              <button onClick={() => setRestoreConfirm(null)} className="flex-1 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg text-sm font-medium transition">??</button>
+              <button onClick={async () => { try { await api.restoreChapterVersion(id, no, restoreConfirm); setRestoreConfirm(null); await load() } catch (e: any) { setError(e.message) } }} className="flex-1 py-2 bg-amber-600 hover:bg-amber-500 rounded-lg text-sm font-medium transition">确认恢复</button>
+              <button onClick={() => setRestoreConfirm(null)} className="flex-1 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg text-sm font-medium transition">取消</button>
             </div>
           </div>
         </div>
@@ -349,18 +349,18 @@ export default function ChapterPage() {
       {/* Pipeline Result */}
       {pipelineResult && (
         <div className="bg-emerald-900/20 rounded-xl p-4 border border-emerald-700/30 space-y-2">
-          <h3 className="text-sm font-medium text-emerald-300">?????????</h3>
+          <h3 className="text-sm font-medium text-emerald-300">后处理执行结果</h3>
           <div className="grid grid-cols-2 gap-2 text-xs">
-            <div className={pipelineResult.chapterVersionCreated ? "text-emerald-400" : "text-slate-500"}>????: {pipelineResult.chapterVersionCreated ? "???" : "??"}</div>
-            <div className={pipelineResult.temporalStateUpdated ? "text-emerald-400" : "text-slate-500"}>???: {pipelineResult.temporalStateUpdated ? "???" : "??"}</div>
-            <div className="text-slate-300">????: {pipelineResult.eventLogCount} ?</div>
-            <div className="text-slate-300">????: {pipelineResult.characterStateCount} ?</div>
-            <div className="text-slate-300">??: {pipelineResult.foreshadowingCount} ?</div>
-            <div className={pipelineResult.snapshotCreated ? "text-emerald-400" : "text-slate-500"}>??: {pipelineResult.snapshotCreated ? "???" : "????"}</div>
-            <div className={pipelineResult.liveStateCacheUpdated ? "text-emerald-400" : "text-slate-500"}>????: {pipelineResult.liveStateCacheUpdated ? "???" : "??"}</div>
-            {pipelineResult.errors.length > 0 && <div className="text-red-400 col-span-2">??: {pipelineResult.errors.join("; ")}</div>}
+            <div className={pipelineResult.chapterVersionCreated ? "text-emerald-400" : "text-slate-500"}>章节版本: {pipelineResult.chapterVersionCreated ? "成功" : "失败"}</div>
+            <div className={pipelineResult.temporalStateUpdated ? "text-emerald-400" : "text-slate-500"}>时间态: {pipelineResult.temporalStateUpdated ? "成功" : "失败"}</div>
+            <div className="text-slate-300">事件记录: {pipelineResult.eventLogCount} 条</div>
+            <div className="text-slate-300">角色状态: {pipelineResult.characterStateCount} 条</div>
+            <div className="text-slate-300">伏笔: {pipelineResult.foreshadowingCount} 条</div>
+            <div className={pipelineResult.snapshotCreated ? "text-emerald-400" : "text-slate-500"}>快照: {pipelineResult.snapshotCreated ? "已创建" : "未创建"}</div>
+            <div className={pipelineResult.liveStateCacheUpdated ? "text-emerald-400" : "text-slate-500"}>实时缓存: {pipelineResult.liveStateCacheUpdated ? "更新" : "未更新"}</div>
+            {pipelineResult.errors.length > 0 && <div className="text-red-400 col-span-2">错误: {pipelineResult.errors.join("; ")}</div>}
           </div>
-          <button onClick={() => setPipelineResult(null)} className="text-xs text-slate-500 hover:text-slate-400">??</button>
+          <button onClick={() => setPipelineResult(null)} className="text-xs text-slate-500 hover:text-slate-400">关闭</button>
         </div>
       )}
 

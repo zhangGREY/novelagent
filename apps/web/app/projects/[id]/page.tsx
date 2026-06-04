@@ -134,13 +134,40 @@ export default function ProjectDetailPage() {
     setLogsLoading(false)
   }, [id])
 
+  const loadTemporalState = useCallback(async () => {
+    try {
+      const data = await api.getTemporalState(id)
+      setTemporalState(data)
+    } catch (e: any) {
+      console.error("Failed to load temporal state:", e)
+    }
+  }, [id])
+
+  const loadEventLogs = useCallback(async () => {
+    try {
+      const data = await api.getEventLogs(id, { eventType: v2EventType || undefined, minImportance: v2Importance || undefined, limit: 50 })
+      setEventLogs(data || [])
+    } catch (e: any) {
+      console.error("Failed to load event logs:", e)
+    }
+  }, [id, v2EventType, v2Importance])
+
+  const loadSnapshots = useCallback(async () => {
+    try {
+      const data = await api.getSnapshots(id)
+      setSnapshots(data || [])
+    } catch (e: any) {
+      console.error("Failed to load snapshots:", e)
+    }
+  }, [id])
+
   useEffect(() => {
     if (activeTab === "logs") loadLogs()
     else if (["summaries", "events", "characterStates", "foreshadowing"].includes(activeTab)) loadV15Data(activeTab)
     else if (activeTab === "temporalState") loadTemporalState()
     else if (activeTab === "eventTimeline") loadEventLogs()
     else if (activeTab === "snapshots") loadSnapshots()
-  }, [activeTab, loadLogs, loadV15Data])
+  }, [activeTab, loadLogs, loadV15Data, loadTemporalState, loadEventLogs, loadSnapshots])
 
   const truncate = (text: string | undefined, max: number) => {
     if (!text) return ""
@@ -177,35 +204,10 @@ export default function ProjectDetailPage() {
     { id: "events", label: "故事事件" },
     { id: "characterStates", label: "人物状态" },
     { id: "foreshadowing", label: "伏笔管理" },
+    { id: "temporalState", label: "时间态" },
+    { id: "eventTimeline", label: "事件时间线" },
+    { id: "snapshots", label: "快照" },
   ]
-
-
-  const loadTemporalState = useCallback(async () => {
-    try {
-      const data = await api.getTemporalState(id)
-      setTemporalState(data)
-    } catch (e: any) {
-      console.error("Failed to load temporal state:", e)
-    }
-  }, [id])
-
-  const loadEventLogs = useCallback(async () => {
-    try {
-      const data = await api.getEventLogs(id, { eventType: v2EventType || undefined, minImportance: v2Importance || undefined, limit: 50 })
-      setEventLogs(data || [])
-    } catch (e: any) {
-      console.error("Failed to load event logs:", e)
-    }
-  }, [id, v2EventType, v2Importance])
-
-  const loadSnapshots = useCallback(async () => {
-    try {
-      const data = await api.getSnapshots(id)
-      setSnapshots(data || [])
-    } catch (e: any) {
-      console.error("Failed to load snapshots:", e)
-    }
-  }, [id])
 
   return (
     <div className="max-w-3xl mx-auto p-6 space-y-6">
@@ -476,33 +478,33 @@ export default function ProjectDetailPage() {
       {activeTab === "temporalState" && (
         <div className="space-y-4">
           <div className="flex justify-between items-center">
-            <h2 className="text-lg font-semibold">?????</h2>
+            <h2 className="text-lg font-semibold">时间态</h2>
             <div className="flex gap-2">
-              <button onClick={() => loadTemporalState()} className="px-3 py-1 bg-slate-700 text-slate-300 rounded text-sm hover:bg-slate-600">??</button>
-              <button onClick={async () => { await api.rebuildTemporalState(id); loadTemporalState() }} className="px-3 py-1 bg-amber-600 text-white rounded text-sm hover:bg-amber-500">?????</button>
+              <button onClick={() => loadTemporalState()} className="px-3 py-1 bg-slate-700 text-slate-300 rounded text-sm hover:bg-slate-600">刷新</button>
+              <button onClick={async () => { await api.rebuildTemporalState(id); loadTemporalState() }} className="px-3 py-1 bg-amber-600 text-white rounded text-sm hover:bg-amber-500">重建状态</button>
             </div>
           </div>
           {temporalState ? (
             <div className="space-y-3">
               <div className="bg-slate-800/50 rounded-lg p-4 border border-slate-700">
-                <div className="text-sm text-slate-400">????</div>
-                <div className="text-lg font-medium">? {temporalState.currentChapterNo} ? {temporalState.currentVolumeNo ? "| ? " + temporalState.currentVolumeNo : ""}</div>
+                <div className="text-sm text-slate-400">当前进度</div>
+                <div className="text-lg font-medium">第 {temporalState.currentChapterNo} 章 {temporalState.currentVolumeNo ? "| 第 " + temporalState.currentVolumeNo + " 卷" : ""}</div>
               </div>
               {temporalState.globalStorySummary && (
                 <div className="bg-slate-800/50 rounded-lg p-4 border border-slate-700">
-                  <div className="text-sm text-slate-400 mb-1">????</div>
+                  <div className="text-sm text-slate-400 mb-1">故事摘要</div>
                   <div className="text-sm text-slate-300 whitespace-pre-wrap">{temporalState.globalStorySummary}</div>
                 </div>
               )}
               {temporalState.currentArcSummary && (
                 <div className="bg-slate-800/50 rounded-lg p-4 border border-slate-700">
-                  <div className="text-sm text-slate-400 mb-1">????</div>
+                  <div className="text-sm text-slate-400 mb-1">当前弧线</div>
                   <div className="text-sm text-slate-300">{temporalState.currentArcSummary}</div>
                 </div>
               )}
               {temporalState.activeConflicts && temporalState.activeConflicts.length > 0 && (
                 <div className="bg-slate-800/50 rounded-lg p-4 border border-slate-700">
-                  <div className="text-sm text-slate-400 mb-2">????</div>
+                  <div className="text-sm text-slate-400 mb-2">活跃冲突</div>
                   {temporalState.activeConflicts.map((c: any, i: number) => (
                     <div key={i} className="flex items-center gap-2 mb-1"><span className="px-2 py-0.5 rounded text-xs bg-red-900/50 text-red-300">{c.status}</span><span className="text-sm">{c.title}</span></div>
                   ))}
@@ -510,15 +512,15 @@ export default function ProjectDetailPage() {
               )}
               {temporalState.activeForeshadowing && temporalState.activeForeshadowing.length > 0 && (
                 <div className="bg-slate-800/50 rounded-lg p-4 border border-slate-700">
-                  <div className="text-sm text-slate-400 mb-2">????</div>
+                  <div className="text-sm text-slate-400 mb-2">活跃伏笔</div>
                   {temporalState.activeForeshadowing.map((f: any, i: number) => (
-                    <div key={i} className="text-sm text-slate-300 mb-1">- {f.content} <span className="text-xs text-slate-500">(?{f.createdChapterNo}?)</span></div>
+                    <div key={i} className="text-sm text-slate-300 mb-1">- {f.content} <span className="text-xs text-slate-500">(第 {f.createdChapterNo} 章)</span></div>
                   ))}
                 </div>
               )}
               {temporalState.activeCharacters && temporalState.activeCharacters.length > 0 && (
                 <div className="bg-slate-800/50 rounded-lg p-4 border border-slate-700">
-                  <div className="text-sm text-slate-400 mb-2">????</div>
+                  <div className="text-sm text-slate-400 mb-2">活跃角色</div>
                   {temporalState.activeCharacters.map((c: any, i: number) => (
                     <div key={i} className="text-sm mb-1"><span className="font-medium">{c.characterName}</span> <span className="text-slate-400">| {c.location || "?"} | {c.powerLevel || "?"}</span></div>
                   ))}
@@ -526,13 +528,13 @@ export default function ProjectDetailPage() {
               )}
               {temporalState.worldState && Object.keys(temporalState.worldState).length > 0 && (
                 <div className="bg-slate-800/50 rounded-lg p-4 border border-slate-700">
-                  <div className="text-sm text-slate-400 mb-1">????</div>
+                  <div className="text-sm text-slate-400 mb-1">世界状态</div>
                   <pre className="text-xs text-slate-300 whitespace-pre-wrap">{JSON.stringify(temporalState.worldState, null, 2)}</pre>
                 </div>
               )}
               {temporalState.relationshipState && Object.keys(temporalState.relationshipState).length > 0 && (
                 <div className="bg-slate-800/50 rounded-lg p-4 border border-slate-700">
-                  <div className="text-sm text-slate-400 mb-1">????</div>
+                  <div className="text-sm text-slate-400 mb-1">人物关系</div>
                   {Object.entries(temporalState.relationshipState).map(([key, val]: any) => (
                     <div key={key} className="text-sm text-slate-300">{key}: {String(val)}</div>
                   ))}
@@ -540,7 +542,7 @@ export default function ProjectDetailPage() {
               )}
             </div>
           ) : (
-            <div className="text-center py-8 text-slate-400">????????????"????????"?</div>
+            <div className="text-center py-8 text-slate-400">暂无时间态数据，请先点击“重建状态”按钮</div>
           )}
         </div>
       )}
@@ -548,31 +550,31 @@ export default function ProjectDetailPage() {
       {activeTab === "eventTimeline" && (
         <div className="space-y-4">
           <div className="flex justify-between items-center">
-            <h2 className="text-lg font-semibold">?????</h2>
-            <button onClick={() => loadEventLogs()} className="px-3 py-1 bg-slate-700 text-slate-300 rounded text-sm hover:bg-slate-600">??</button>
+            <h2 className="text-lg font-semibold">事件时间线</h2>
+            <button onClick={() => loadEventLogs()} className="px-3 py-1 bg-slate-700 text-slate-300 rounded text-sm hover:bg-slate-600">刷新</button>
           </div>
           <div className="flex gap-2 flex-wrap">
-            <select value={eventFilter} onChange={e => setEventFilter(e.target.value)} className="px-2 py-1 bg-slate-700 border border-slate-600 rounded text-sm text-slate-300">
-              <option value="">????</option>
-              <option value="PLOT_ADVANCE">????</option>
-              <option value="CONFLICT_START">????</option>
-              <option value="CONFLICT_RESOLVE">????</option>
-              <option value="CHARACTER_CHANGE">????</option>
-              <option value="RELATION_CHANGE">????</option>
-              <option value="POWER_UPGRADE">????</option>
-              <option value="FORESHADOWING_ADD">????</option>
-              <option value="FORESHADOWING_RESOLVE">????</option>
+            <select value={v2EventType} onChange={e => setV2EventType(e.target.value)} className="px-2 py-1 bg-slate-700 border border-slate-600 rounded text-sm text-slate-300">
+              <option value="">全部类型</option>
+              <option value="PLOT_ADVANCE">剧情推进</option>
+              <option value="CONFLICT_START">冲突开始</option>
+              <option value="CONFLICT_RESOLVE">冲突解决</option>
+              <option value="CHARACTER_CHANGE">角色变化</option>
+              <option value="RELATION_CHANGE">关系变化</option>
+              <option value="POWER_UPGRADE">实力提升</option>
+              <option value="FORESHADOWING_ADD">新增伏笔</option>
+              <option value="FORESHADOWING_RESOLVE">伏笔回收</option>
             </select>
             <select value={v2Importance} onChange={e => setV2Importance(Number(e.target.value))} className="px-2 py-1 bg-slate-700 border border-slate-600 rounded text-sm text-slate-300">
-              <option value={0}>?????</option>
-              <option value={3}>3+ ????</option>
-              <option value={4}>4+ ????</option>
-              <option value={5}>5+ ????</option>
+              <option value={0}>不限重要度</option>
+              <option value={3}>3+ 重要事件</option>
+              <option value={4}>4+ 重要事件</option>
+              <option value={5}>5+ 重要事件</option>
             </select>
           </div>
           {eventLogs.length > 0 ? (
             <div className="space-y-4">
-              {Object.entries(eventLogs.reduce((acc: any, e: EventLogEntry) => { const k = "?" + e.chapterNo + "?"; if (!acc[k]) acc[k] = []; acc[k].push(e); return acc }, {} as Record<string, EventLogEntry[]>)).map(([chapter, events]: any) => (
+              {Object.entries(eventLogs.reduce((acc: any, e: EventLogEntry) => { const k = "第" + e.chapterNo + "章"; if (!acc[k]) acc[k] = []; acc[k].push(e); return acc }, {} as Record<string, EventLogEntry[]>)).map(([chapter, events]: any) => (
                 <div key={chapter}>
                   <div className="text-sm font-semibold text-indigo-400 mb-2">{chapter}</div>
                   {(events as EventLogEntry[]).map((e: EventLogEntry) => (
@@ -583,14 +585,14 @@ export default function ProjectDetailPage() {
                         <span className="text-xs text-slate-500">{"*".repeat(Math.min(e.importance, 5))}</span>
                       </div>
                       <div className="text-sm text-slate-400">{e.detail}</div>
-                      {e.participants && e.participants.length > 0 && <div className="text-xs text-slate-500 mt-1">??: {e.participants.join(", ")}</div>}
+                      {e.participants && e.participants.length > 0 && <div className="text-xs text-slate-500 mt-1">参与者: {e.participants.join(", ")}</div>}
                     </div>
                   ))}
                 </div>
               ))}
             </div>
           ) : (
-            <div className="text-center py-8 text-slate-400">???????</div>
+            <div className="text-center py-8 text-slate-400">暂无事件日志数据</div>
           )}
         </div>
       )}
@@ -598,15 +600,15 @@ export default function ProjectDetailPage() {
       {activeTab === "snapshots" && (
         <div className="space-y-4">
           <div className="flex justify-between items-center">
-            <h2 className="text-lg font-semibold">????</h2>
+            <h2 className="text-lg font-semibold">快照</h2>
             <div className="flex gap-2">
-              <button onClick={() => loadSnapshots()} className="px-3 py-1 bg-slate-700 text-slate-300 rounded text-sm hover:bg-slate-600">??</button>
-              <button onClick={async () => { try { const ch = prompt("?????"); if (ch) { await api.createSnapshot(id, { chapterNo: parseInt(ch), snapshotType: "MANUAL" }); loadSnapshots() } } catch(e) {} }} className="px-3 py-1 bg-indigo-600 text-white rounded text-sm hover:bg-indigo-500">????</button>
+              <button onClick={() => loadSnapshots()} className="px-3 py-1 bg-slate-700 text-slate-300 rounded text-sm hover:bg-slate-600">刷新</button>
+              <button onClick={async () => { try { const ch = prompt("输入章节号"); if (ch) { await api.createSnapshot(id, { chapterNo: parseInt(ch), snapshotType: "MANUAL" }); loadSnapshots() } } catch(e) {} }} className="px-3 py-1 bg-indigo-600 text-white rounded text-sm hover:bg-indigo-500">创建快照</button>
             </div>
           </div>
           {selectedSnapshot ? (
             <div>
-              <button onClick={() => setSelectedSnapshot(null)} className="text-sm text-indigo-400 hover:text-indigo-300 mb-2">&larr; ????</button>
+              <button onClick={() => setSelectedSnapshot(null)} className="text-sm text-indigo-400 hover:text-indigo-300 mb-2">&larr; 返回列表</button>
               <div className="bg-slate-800/50 rounded-lg p-4 border border-slate-700">
                 <h3 className="font-medium mb-2">{selectedSnapshot.title}</h3>
                 <div className="text-sm text-slate-400 mb-2">{selectedSnapshot.summary}</div>
@@ -619,14 +621,14 @@ export default function ProjectDetailPage() {
                 <div key={s.id} className="bg-slate-800/50 rounded p-3 border border-slate-700 flex justify-between items-center cursor-pointer hover:bg-slate-700/50" onClick={() => setSelectedSnapshot(s)}>
                   <div>
                     <div className="flex items-center gap-2"><span className="font-medium text-sm">{s.title}</span><span className="px-1.5 py-0.5 rounded text-xs bg-teal-900/50 text-teal-300">{s.snapshotType}</span></div>
-                    <div className="text-xs text-slate-400 mt-1">? {s.chapterNo} ? | {new Date(s.createdAt).toLocaleString()}</div>
+                    <div className="text-xs text-slate-400 mt-1">第 {s.chapterNo} 章 | {new Date(s.createdAt).toLocaleString()}</div>
                   </div>
-                  <span className="text-indigo-400 text-sm">??</span>
+                  <span className="text-indigo-400 text-sm">查看</span>
                 </div>
               ))}
             </div>
           ) : (
-            <div className="text-center py-8 text-slate-400">???????????5??????????????</div>
+            <div className="text-center py-8 text-slate-400">暂无快照数据。快照会在每5章自动创建，也可以手动创建。</div>
           )}
         </div>
       )}
