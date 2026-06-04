@@ -1,5 +1,6 @@
 "use client"
 
+import type { FormEvent } from "react"
 import { useState } from "react"
 import { api } from "@/lib/api"
 
@@ -17,22 +18,25 @@ export default function HomePage() {
   const [seed, setSeed] = useState("")
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
+  const canCreate = Boolean(title.trim()) && !loading
 
-  const handleCreate = async () => {
-    setLoading(true)
+  const handleCreate = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
     setError("")
+    const finalTitle = title.trim()
+    if (!finalTitle) {
+      setError("请填写项目名称")
+      return
+    }
+    const finalGenre = genre === "自定义" ? customGenre.trim() : genre
+    const finalStyle = style === "自定义" ? customStyle.trim() : style
+    if (!finalGenre || !finalStyle) {
+      setError("请填写题材和风格")
+      return
+    }
+
+    setLoading(true)
     try {
-      const finalGenre = genre === "自定义" ? customGenre : genre
-      const finalStyle = style === "自定义" ? customStyle : style
-      const finalTitle = title.trim()
-      if (!finalTitle) {
-        setError("请填写项目名称")
-        return
-      }
-      if (!finalGenre || !finalStyle) {
-        setError("请填写题材和风格")
-        return
-      }
       const project = await api.createProject({
         title: finalTitle,
         genre: finalGenre,
@@ -60,12 +64,13 @@ export default function HomePage() {
           </div>
         </div>
 
-        <div className="bg-slate-800/50 rounded-xl p-6 space-y-5 border border-slate-700">
+        <form onSubmit={handleCreate} className="bg-slate-800/50 rounded-xl p-6 space-y-5 border border-slate-700">
           <div>
-            <label className="block text-sm font-medium mb-2 text-slate-300">项目名称 <span className="text-red-400">*</span></label>
-            <input value={title} onChange={(e) => setTitle(e.target.value)}
+            <label htmlFor="project-title" className="block text-sm font-medium mb-2 text-slate-300">项目名称 <span className="text-red-400">*</span></label>
+            <input id="project-title" value={title} onChange={(e) => setTitle(e.target.value)}
+              required aria-required="true"
               placeholder="例如：深渊直播"
-              className="w-full bg-slate-700 rounded-lg px-3 py-2 text-sm border border-slate-600 focus:border-indigo-500 outline-none" />
+              className="w-full bg-slate-700 rounded-lg px-3 py-2 text-sm border border-slate-600 focus:border-indigo-500 invalid:border-red-500 outline-none" />
           </div>
 
           <div>
@@ -80,7 +85,8 @@ export default function HomePage() {
             </div>
             {genre === "自定义" && (
               <input value={customGenre} onChange={(e) => setCustomGenre(e.target.value)}
-                placeholder="输入自定义题材" className="mt-2 w-full bg-slate-700 rounded-lg px-3 py-2 text-sm border border-slate-600 focus:border-indigo-500 outline-none" />
+                required
+                placeholder="输入自定义题材" className="mt-2 w-full bg-slate-700 rounded-lg px-3 py-2 text-sm border border-slate-600 focus:border-indigo-500 invalid:border-red-500 outline-none" />
             )}
           </div>
 
@@ -96,7 +102,8 @@ export default function HomePage() {
             </div>
             {style === "自定义" && (
               <input value={customStyle} onChange={(e) => setCustomStyle(e.target.value)}
-                placeholder="输入自定义风格" className="mt-2 w-full bg-slate-700 rounded-lg px-3 py-2 text-sm border border-slate-600 focus:border-indigo-500 outline-none" />
+                required
+                placeholder="输入自定义风格" className="mt-2 w-full bg-slate-700 rounded-lg px-3 py-2 text-sm border border-slate-600 focus:border-indigo-500 invalid:border-red-500 outline-none" />
             )}
           </div>
 
@@ -121,11 +128,11 @@ export default function HomePage() {
 
           {error && <p className="text-red-400 text-sm">{error}</p>}
 
-          <button onClick={handleCreate} disabled={loading}
-            className="w-full py-3 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-600 rounded-lg font-medium transition">
+          <button type="submit" disabled={!canCreate}
+            className="w-full py-3 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-600 disabled:text-slate-400 disabled:cursor-not-allowed rounded-lg font-medium transition">
             {loading ? "创建中..." : "让 AI 构思小说"}
           </button>
-        </div>
+        </form>
       </div>
     </div>
   )
