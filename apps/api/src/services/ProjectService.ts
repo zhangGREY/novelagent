@@ -2,6 +2,8 @@ import { projectRepository } from '../repositories/ProjectRepository'
 import { CreateProjectInput, UpdateProjectInput, ProjectDto } from '@novel-agent/shared'
 import { AppError, ErrorCode } from '../utils/errors'
 import { logger } from '../utils/logger'
+import { temporalStateService } from './TemporalStateService'
+import { liveStateCacheService } from './LiveStateCacheService'
 
 function toDto(project: any): ProjectDto {
   return {
@@ -25,6 +27,8 @@ export class ProjectService {
   async createProject(input: CreateProjectInput): Promise<ProjectDto> {
     logger.info('Creating project', { genre: input.genre, style: input.style })
     const project = await projectRepository.create(input)
+    await temporalStateService.initProjectState(project.id)
+    await liveStateCacheService.init(project.id)
     return toDto(project)
   }
 

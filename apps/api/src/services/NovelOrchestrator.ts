@@ -21,6 +21,8 @@ import { promptService } from './PromptService'
 import { llmClient } from './LLMClient'
 import { parseAndFixJson } from '../utils/jsonParser'
 import { aiLogRepository } from '../repositories/AiGenerationLogRepository'
+import { memoryPipelineService } from './MemoryPipelineService'
+import { chapterVersionService } from './ChapterVersionService'
 
 export class NovelOrchestrator {
   async generateConcepts(projectId: string) {
@@ -95,11 +97,12 @@ export class NovelOrchestrator {
    }
    await projectRepository.updateStatus(projectId, 'CHAPTER_POST_PROCESSING', 'CHAPTER_POST_PROCESSING')
    try {
-     await this.postProcessAcceptedChapter(projectId, chapterNo)
+     const pipelineResult = await memoryPipelineService.runAfterChapterAccepted({ projectId, chapterNo })
+     logger.info('Memory pipeline result for chapter ' + chapterNo + ': ' + JSON.stringify(pipelineResult))
      await projectRepository.updateStatus(projectId, 'READY_FOR_NEXT_CHAPTER', 'READY_FOR_NEXT_CHAPTER')
      await projectRepository.update(projectId, { lastAcceptedChapterNo: chapterNo })
    } catch (e) {
-     logger.error('Post-processing failed for chapter ' + chapterNo + ': ' + String(e))
+     logger.error('Memory pipeline failed for chapter ' + chapterNo + ': ' + String(e))
      await projectRepository.updateStatus(projectId, 'CHAPTER_POST_PROCESSING_FAILED', 'CHAPTER_POST_PROCESSING_FAILED')
    }
  }
@@ -114,8 +117,31 @@ export class NovelOrchestrator {
     if (!outline) throw new AppError(ErrorCode.OUTLINE_NOT_FOUND, 'No outline for chapter ' + nextChapterNo, 404)
     await projectRepository.updateStatus(projectId, 'CHAPTER_GENERATING', 'CHAPTER_GENERATING')
     try {
-      const ctx = await contextBuilder.buildContinuationChapterContext(projectId, nextChapterNo)
-      const prompt = promptService.render('continuation_chapter', {
+      let ctx: any
+      let promptTemplate = 'continuation_chapter'
+      try {
+        ctx = await contextBuilder.buildChapterContextV2({ projectId, chapterNo: nextChapterNo })
+        promptTemplate = 'continuation_chapter_v2'
+        logger.info('Using ContextBuilder V2 for chapter ' + nextChapterNo)
+      } catch (e) {
+        logger.warn('ContextBuilder V2 failed, falling back to V1.5: ' + String(e))
+        ctx = await contextBuilder.buildContinuationChapterContext(projectId, nextChapterNo)
+      }
+      const isV2 = promptTemplate === 'continuation_chapter_v2'
+      const promptVars: any = isV2 ? {
+        projectInfo: ctx.projectInfo || (ctx.project?.genre + '/' + ctx.project?.style),
+        selectedConcept: JSON.stringify(ctx.selectedConcept),
+        temporalState: JSON.stringify(ctx.temporalState),
+        latestSnapshotSection: ctx.latestSnapshot ? '????????\n' + JSON.stringify(ctx.latestSnapshot) : '',
+        recentChapterSummaries: JSON.stringify(ctx.recentChapterSummaries || ctx.recentSummaries),
+        importantEvents: JSON.stringify(ctx.importantEvents),
+        relatedEventsSection: (ctx.relatedEvents && ctx.relatedEvents.length > 0) ? '?????????\n' + JSON.stringify(ctx.relatedEvents) : '',
+        characterStates: JSON.stringify(ctx.characterStates || ctx.latestCharacterStates),
+        activeForeshadowing: JSON.stringify(ctx.activeForeshadowing || ctx.openForeshadowing),
+        currentOutline: JSON.stringify(ctx.currentOutline),
+        constraints: (ctx.constraints || []).map((c: any) => c.content).join('\n') || '',
+        chapterNo: String(nextChapterNo),
+      } : {
         project: ctx.project.genre + '/' + ctx.project.style,
         selectedConcept: JSON.stringify(ctx.selectedConcept),
         worldSetting: JSON.stringify(ctx.worldSetting)?.substring(0, 500),
@@ -128,17 +154,18 @@ export class NovelOrchestrator {
         currentOutline: JSON.stringify(ctx.currentOutline),
         constraints: ctx.constraints.map((c: any) => c.content).join('\n') || '',
         chapterNo: String(nextChapterNo),
-      })
-      const result = await llmClient.generate({ stage: 'continuation_chapter', prompt })
+      }
+      const prompt = promptService.render(promptTemplate, promptVars)
+      const result = await llmClient.generate({ stage: isV2 ? 'continuation_chapter_v2' : 'continuation_chapter', prompt })
       const parsed = parseAndFixJson(result.rawText)
       if (!parsed.success) {
-        await aiLogRepository.create({ projectId, stage: 'continuation_chapter', prompt, rawResponse: result.rawText, success: false, errorMessage: 'JSON parse failed', modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
+        await aiLogRepository.create({ projectId, stage: isV2 ? 'continuation_chapter_v2' : 'continuation_chapter', prompt, rawResponse: result.rawText, success: false, errorMessage: 'JSON parse failed', modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
         await projectRepository.updateStatus(projectId, 'FAILED')
         throw new AppError(ErrorCode.LLM_JSON_PARSE_FAILED, 'Continuation chapter output parse failed')
       }
       const data = parsed.parsed as any
       await chapterRepository.create({ projectId, chapterNo: nextChapterNo, title: data.title || ('Chapter ' + nextChapterNo), content: data.content || '', wordCount: data.wordCount || 0, rawResponse: result.rawText })
-      await aiLogRepository.create({ projectId, stage: 'continuation_chapter', prompt, rawResponse: result.rawText, parsedResult: JSON.stringify(data), success: true, modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
+      await aiLogRepository.create({ projectId, stage: isV2 ? 'continuation_chapter_v2' : 'continuation_chapter', prompt, rawResponse: result.rawText, parsedResult: JSON.stringify(data), success: true, modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
       await projectRepository.updateStatus(projectId, 'CHAPTER_GENERATED', 'CHAPTER_GENERATED')
       await projectRepository.update(projectId, { lastGeneratedChapterNo: nextChapterNo })
       await this.reviewChapter(projectId, nextChapterNo)

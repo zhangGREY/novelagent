@@ -11,6 +11,11 @@ import { outlineRoutes } from './routes/outline.routes'
 import { chapterRoutes } from './routes/chapter.routes'
 import { llmSettingsRoutes } from './routes/llmSettings.routes'
 import { continuationRoutes } from './routes/continuation.routes'
+import { temporalStateRoutes } from './routes/temporalState.routes'
+import { eventLogRoutes } from './routes/eventLog.routes'
+import { snapshotRoutes } from './routes/snapshot.routes'
+import { chapterVersionRoutes } from './routes/chapterVersion.routes'
+import { liveStateCacheRoutes } from './routes/liveStateCache.routes'
 import { AppError, createErrorResponse } from './utils/errors'
 import { logger } from './utils/logger'
 import { registerAllPrompts } from './prompts/index'
@@ -44,6 +49,11 @@ async function main() {
   server.register(chapterRoutes, { prefix: '/api' })
   server.register(llmSettingsRoutes, { prefix: '/api' })
   server.register(continuationRoutes, { prefix: '/api' })
+  server.register(temporalStateRoutes, { prefix: '/api' })
+  server.register(eventLogRoutes, { prefix: '/api' })
+  server.register(snapshotRoutes, { prefix: '/api' })
+  server.register(chapterVersionRoutes, { prefix: '/api' })
+  server.register(liveStateCacheRoutes, { prefix: '/api' })
 
   try {
     await server.listen({ port: PORT, host: '0.0.0.0' })
