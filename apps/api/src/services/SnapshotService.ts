@@ -42,13 +42,13 @@ export class SnapshotService {
     }
 
     const title = input.title || (snapshotType === 'AUTO_CHAPTER_INTERVAL'
-      ? '?' + chapterNo + '?????'
-      : '???? - ?' + chapterNo + '?')
+      ? '第' + chapterNo + '章自动快照'
+      : '手动快照 - 第' + chapterNo + '章')
 
     const summaryParts = []
     if (temporalState?.globalStorySummary) summaryParts.push(temporalState.globalStorySummary.substring(0, 200))
-    summaryParts.push('????: ' + (temporalState?.activeConflicts?.length || 0))
-    summaryParts.push('????: ' + (foreshadowing.length))
+    summaryParts.push('活跃冲突: ' + (temporalState?.activeConflicts?.length || 0))
+    summaryParts.push('未回收伏笔: ' + (foreshadowing.length))
 
     const snapshot = await snapshotRepository.create({
       projectId,

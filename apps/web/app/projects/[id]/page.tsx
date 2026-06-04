@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { api, apiFetch } from "@/lib/api"
+import { cleanOptionalText, cleanText, formatStage, isPlaceholderText } from "@/lib/display"
 import type { Project, Constraint, TemporalState, EventLogEntry, StateSnapshotEntry, ChapterVersionEntry } from "@/lib/types"
 
 const STATUS_LABELS: Record<string, string> = {
@@ -43,6 +44,10 @@ const STAGE_LABELS: Record<string, string> = {
   story_event: "事件",
   character_state: "人物状态",
   foreshadowing: "伏笔",
+  continuation_chapter_v2: "续章 V2",
+  temporal_state_update: "时间态更新",
+  event_log: "事件日志",
+  snapshot: "快照",
 }
 
 interface AiLog {
@@ -72,6 +77,7 @@ export default function ProjectDetailPage() {
   const [logsLoading, setLogsLoading] = useState(false)
   const [logsError, setLogsError] = useState("")
   const [expandedLog, setExpandedLog] = useState<string | null>(null)
+  const [showFailedLogs, setShowFailedLogs] = useState(false)
   const [summaries, setSummaries] = useState<any[]>([])
   const [events, setEvents] = useState<any[]>([])
   const [characterStates, setCharacterStates] = useState<any[]>([])
@@ -196,6 +202,9 @@ export default function ProjectDetailPage() {
   }
 
   const action = nextAction()
+  const visibleLogs = showFailedLogs ? logs : logs.filter((log) => log.success)
+  const failedLogCount = logs.filter((log) => !log.success).length
+  const hasDirtyMetadata = [project.genre, project.style, project.lengthType, project.userSeedPrompt].some(isPlaceholderText)
 
   const tabs: { id: TabId; label: string }[] = [
     { id: "overview", label: "概览" },
@@ -212,7 +221,7 @@ export default function ProjectDetailPage() {
   return (
     <div className="max-w-3xl mx-auto p-6 space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">{project.title || "未命名项目"}</h1>
+        <h1 className="text-2xl font-bold">{cleanText(project.title, "未命名项目")}</h1>
         <span className="px-3 py-1 rounded-full text-xs font-medium bg-indigo-600/20 text-indigo-300 border border-indigo-500/30">
           {STATUS_LABELS[project.status] || project.status}
         </span>
@@ -236,11 +245,16 @@ export default function ProjectDetailPage() {
         <>
           <div className="bg-slate-800/50 rounded-xl p-5 space-y-3 border border-slate-700">
             <div className="grid grid-cols-2 gap-3 text-sm">
-              <div><span className="text-slate-400">题材：</span>{project.genre}</div>
-              <div><span className="text-slate-400">风格：</span>{project.style}</div>
-              <div><span className="text-slate-400">篇幅：</span>{project.lengthType}</div>
-              <div><span className="text-slate-400">灵感：</span>{project.userSeedPrompt || "无"}</div>
+              <div><span className="text-slate-400">题材：</span>{cleanText(project.genre)}</div>
+              <div><span className="text-slate-400">风格：</span>{cleanText(project.style)}</div>
+              <div><span className="text-slate-400">篇幅：</span>{cleanText(project.lengthType)}</div>
+              <div><span className="text-slate-400">灵感：</span>{cleanText(project.userSeedPrompt, "无")}</div>
             </div>
+            {hasDirtyMetadata && (
+              <div className="rounded-lg border border-amber-600/30 bg-amber-900/20 px-3 py-2 text-xs text-amber-200">
+                这条项目的基础信息包含历史占位符，已在界面中隐藏为“未填写”。可在后续项目编辑中补全真实题材、风格和灵感。
+              </div>
+            )}
           </div>
 
           {constraints.length > 0 && (
@@ -271,9 +285,18 @@ export default function ProjectDetailPage() {
       {/* AI Logs Tab */}
       {activeTab === "logs" && (
         <>
-          <div className="flex justify-end">
+          <div className="flex items-center justify-between gap-3">
+            <label className="flex items-center gap-2 text-xs text-slate-400">
+              <input type="checkbox" checked={showFailedLogs} onChange={(e) => setShowFailedLogs(e.target.checked)} className="h-4 w-4 rounded border-slate-600 bg-slate-800" />
+              显示历史失败日志{failedLogCount > 0 ? "（" + failedLogCount + "）" : ""}
+            </label>
             <button onClick={() => loadLogs()} disabled={logsLoading} className="px-3 py-1 bg-slate-700 hover:bg-slate-600 rounded text-xs text-slate-300">刷新</button>
           </div>
+          {!showFailedLogs && failedLogCount > 0 && (
+            <div className="rounded-lg border border-amber-600/30 bg-amber-900/20 p-3 text-xs text-amber-200">
+              已隐藏 {failedLogCount} 条历史失败尝试。当前项目后续同阶段已有成功日志，勾选上方选项可查看原始失败记录。
+            </div>
+          )}
           {logsLoading && (
             <div className="flex items-center justify-center py-12">
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-500"></div>
@@ -287,15 +310,15 @@ export default function ProjectDetailPage() {
             </div>
           )}
 
-          {!logsLoading && !logsError && logs.length === 0 && (
+          {!logsLoading && !logsError && visibleLogs.length === 0 && (
             <div className="text-center py-12">
               <p className="text-slate-400">暂无 AI 生成日志</p>
             </div>
           )}
 
-          {!logsLoading && logs.length > 0 && (
+          {!logsLoading && visibleLogs.length > 0 && (
             <div className="space-y-3">
-              {logs.map((log) => (
+              {visibleLogs.map((log) => (
                 <div key={log.id} className="bg-slate-800/50 rounded-xl border border-slate-700 overflow-hidden">
                   <button
                     onClick={() => setExpandedLog(expandedLog === log.id ? null : log.id)}
@@ -303,7 +326,7 @@ export default function ProjectDetailPage() {
                   >
                     <div className="flex items-center gap-3">
                       <span className={"w-2.5 h-2.5 rounded-full " + (log.success ? "bg-green-500" : "bg-red-500")}></span>
-                      <span className="text-sm font-medium">{STAGE_LABELS[log.stage] || log.stage}</span>
+                      <span className="text-sm font-medium">{formatStage(log.stage, STAGE_LABELS)}</span>
                       <span className="text-xs text-slate-500">{log.modelName}</span>
                     </div>
                     <div className="flex items-center gap-3">
@@ -319,7 +342,7 @@ export default function ProjectDetailPage() {
 
                   {log.errorMessage && (
                     <div className="px-4 pb-2">
-                      <p className="text-red-400 text-xs">{log.errorMessage}</p>
+                      <p className="text-red-400 text-xs">历史失败：{log.errorMessage}</p>
                     </div>
                   )}
 
@@ -334,7 +357,7 @@ export default function ProjectDetailPage() {
                       {log.rawResponse && (
                         <div>
                           <span className="text-xs text-slate-500">原始响应：</span>
-                          <p className="text-xs text-slate-400 mt-1 bg-slate-700/50 rounded p-2">{truncate(log.rawResponse, 200)}</p>
+                          <p className="text-xs text-slate-400 mt-1 bg-slate-700/50 rounded p-2">{truncate(cleanOptionalText(log.rawResponse) || "响应为空或仅包含占位符", 200)}</p>
                         </div>
                       )}
                       {log.parsedResult && (
@@ -522,7 +545,7 @@ export default function ProjectDetailPage() {
                 <div className="bg-slate-800/50 rounded-lg p-4 border border-slate-700">
                   <div className="text-sm text-slate-400 mb-2">活跃角色</div>
                   {temporalState.activeCharacters.map((c: any, i: number) => (
-                    <div key={i} className="text-sm mb-1"><span className="font-medium">{c.characterName}</span> <span className="text-slate-400">| {c.location || "?"} | {c.powerLevel || "?"}</span></div>
+                    <div key={i} className="text-sm mb-1"><span className="font-medium">{c.characterName}</span> <span className="text-slate-400">| {cleanText(c.location, "未知位置")} | {cleanText(c.powerLevel, "未知修为")}</span></div>
                   ))}
                 </div>
               )}

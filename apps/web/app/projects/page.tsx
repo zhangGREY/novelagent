@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { api } from "@/lib/api"
+import { cleanText } from "@/lib/display"
 
 const STATUS_LABELS: Record<string, string> = {
   INIT: "初始",
@@ -113,15 +114,15 @@ export default function ProjectsPage() {
           {projects.map((project) => (
             <div key={project.id} className="bg-slate-800/50 rounded-xl p-5 border border-slate-700 space-y-3">
               <div className="flex items-start justify-between">
-                <h2 className="text-lg font-semibold truncate flex-1">{project.title || "未命名项目"}</h2>
+                <h2 className="text-lg font-semibold truncate flex-1">{cleanText(project.title, "未命名项目")}</h2>
                 <span className="ml-2 px-2 py-1 rounded text-xs bg-indigo-600/20 text-indigo-300 whitespace-nowrap">
                   {STATUS_LABELS[project.status] || project.status}
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-2 text-sm text-slate-400">
-                <div><span className="text-slate-500">题材：</span>{project.genre}</div>
-                <div><span className="text-slate-500">风格：</span>{project.style}</div>
-                <div><span className="text-slate-500">篇幅：</span>{project.lengthType}</div>
+                <div><span className="text-slate-500">题材：</span>{cleanText(project.genre)}</div>
+                <div><span className="text-slate-500">风格：</span>{cleanText(project.style)}</div>
+                <div><span className="text-slate-500">篇幅：</span>{cleanText(project.lengthType)}</div>
                 <div><span className="text-slate-500">更新：</span>{new Date(project.updatedAt).toLocaleDateString()}</div>
               </div>
               <button
