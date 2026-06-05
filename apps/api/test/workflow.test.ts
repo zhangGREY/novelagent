@@ -17,6 +17,7 @@ import { chapterVersionService } from '../src/services/ChapterVersionService'
 import { contextBuilder } from '../src/services/ContextBuilder'
 import { LLMConfig, llmConfigStore } from '../src/services/LLMConfigStore'
 import { creativeAnalysisService, experienceEvaluationService, retrievalService, tensionCurveService, v25SeedDataService } from '../src/services/V25KnowledgeServices'
+import { reactiveGenerationLoop, scenePlanner } from '../src/services/scene/V30SceneServices'
 import { ProjectStatus, getAllowedActions, getAllowedTransitions } from '@novel-agent/shared'
 import { AppError, ErrorCode } from '../src/utils/errors'
 
@@ -325,5 +326,49 @@ describe('NovelAgent V2.5 knowledge and experience layer', () => {
 
     expect(stages).toContain('review_v25')
     expect(stages).toContain('polish_v25')
+  })
+})
+
+describe('NovelAgent V3.0 scene-level reactive generation', () => {
+  it('plans scenes and runs the full scene loop into a composed chapter', async () => {
+    const project = await buildProjectToOutline('v30-scene-loop')
+
+    const plans = await scenePlanner.planChapter({ projectId: project.id, chapterNo: 1, forceRegenerate: true })
+    expect(plans.length).toBeGreaterThanOrEqual(3)
+    expect(plans.length).toBeLessThanOrEqual(7)
+
+    const result = await reactiveGenerationLoop.generateChapterByScenes({
+      projectId: project.id,
+      chapterNo: 1,
+      options: { forceReplan: false, autoCompose: true },
+    })
+
+    const [drafts, validations, patches, composition, chapter, loopRun] = await Promise.all([
+      prisma.sceneDraft.findMany({ where: { projectId: project.id, chapterNo: 1 } }),
+      prisma.sceneValidation.findMany({ where: { projectId: project.id, chapterNo: 1 } }),
+      prisma.sceneStatePatch.findMany({ where: { projectId: project.id, chapterNo: 1 } }),
+      prisma.chapterComposition.findFirst({ where: { projectId: project.id, chapterNo: 1 } }),
+      chapterRepository.findByProjectAndNo(project.id, 1),
+      prisma.sceneLoopRun.findUnique({ where: { id: result.loopRunId } }),
+    ])
+
+    expect(result.status).toBe('COMPLETED')
+    expect(result.sceneCount).toBe(plans.length)
+    expect(drafts).toHaveLength(plans.length)
+    expect(validations.length).toBeGreaterThanOrEqual(plans.length)
+    expect(patches).toHaveLength(plans.length)
+    expect(composition?.composedContent).toContain('林焱')
+    expect(chapter?.status).toBe('CHAPTER_GENERATED')
+    expect(loopRun?.completedScenes).toBe(plans.length)
+  })
+
+  it('keeps the normal chapter mode available after adding scene mode', async () => {
+    const project = await buildProjectToOutline('v30-chapter-mode')
+    await orchestrator.generateChapter(project.id, 1)
+    const chapter = await chapterRepository.findByProjectAndNo(project.id, 1)
+    const scenePlans = await prisma.scenePlan.findMany({ where: { projectId: project.id, chapterNo: 1 } })
+
+    expect(chapter?.status).toBe('CHAPTER_GENERATED')
+    expect(scenePlans).toHaveLength(0)
   })
 })

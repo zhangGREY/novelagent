@@ -47,23 +47,19 @@ export default function ProjectsPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
 
-  useEffect(() => {
-    loadProjects()
-  }, [])
-
   const loadProjects = async () => {
     setLoading(true)
     setError("")
     try {
-      const data = await api.listProjects()
-      setProjects((data as any[]) || [])
+      setProjects((await api.listProjects()) || [])
     } catch (e: any) {
-      setError(e.message || "加载失败")
+      setError(e.message || "加载项目失败")
+    } finally {
+      setLoading(false)
     }
-    setLoading(false)
   }
 
-  const getNextPage = (project: Project): string => "/projects/" + project.id
+  useEffect(() => { loadProjects() }, [])
 
   if (loading) {
     return (
@@ -74,16 +70,17 @@ export default function ProjectsPage() {
   }
 
   return (
-    <div className="max-w-5xl mx-auto p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
+    <main className="max-w-5xl mx-auto p-6 space-y-6">
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
           <h1 className="text-2xl font-bold">我的项目</h1>
-          <a href="/settings" className="text-sm text-slate-400 hover:text-slate-200">配置大模型</a>
+          <p className="text-sm text-slate-400 mt-1">切换项目，或从最近章节继续创作。</p>
         </div>
-        <button onClick={() => router.push("/")} className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-sm font-medium transition">
-          新建项目
-        </button>
-      </div>
+        <div className="flex gap-2">
+          <a href="/settings" className="px-3 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg text-sm text-slate-200">配置大模型</a>
+          <button onClick={() => router.push("/")} className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-sm font-medium transition">新建项目</button>
+        </div>
+      </header>
 
       {error && (
         <div className="bg-red-900/20 border border-red-700/30 rounded-lg p-4 flex items-center justify-between">
@@ -93,21 +90,17 @@ export default function ProjectsPage() {
       )}
 
       {projects.length === 0 && !error ? (
-        <div className="text-center py-16">
-          <p className="text-slate-400 mb-4">还没有项目，点击创建第一个小说项目</p>
-          <button onClick={() => router.push("/")} className="px-6 py-3 bg-indigo-600 hover:bg-indigo-500 rounded-lg font-medium transition">
-            创建项目
-          </button>
+        <div className="text-center py-16 bg-slate-800/40 border border-slate-700 rounded-lg">
+          <p className="text-slate-400 mb-4">还没有项目。创建一个项目后，就可以从创意一步步生成小说。</p>
+          <button onClick={() => router.push("/")} className="px-6 py-3 bg-indigo-600 hover:bg-indigo-500 rounded-lg font-medium transition">创建项目</button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {projects.map((project) => (
-            <div key={project.id} className="bg-slate-800/50 rounded-xl p-5 border border-slate-700 space-y-3">
-              <div className="flex items-start justify-between">
+            <article key={project.id} className="bg-slate-800/50 rounded-lg p-5 border border-slate-700 space-y-3">
+              <div className="flex items-start justify-between gap-2">
                 <h2 className="text-lg font-semibold truncate flex-1">{cleanText(project.title, "未命名项目")}</h2>
-                <span className="ml-2 px-2 py-1 rounded text-xs bg-indigo-600/20 text-indigo-300 whitespace-nowrap">
-                  {STATUS_LABELS[project.status] || project.status}
-                </span>
+                <span className="px-2 py-1 rounded text-xs bg-indigo-600/20 text-indigo-300 whitespace-nowrap">{STATUS_LABELS[project.status] || project.status}</span>
               </div>
               <div className="grid grid-cols-2 gap-2 text-sm text-slate-400">
                 <div><span className="text-slate-500">题材：</span>{cleanText(project.genre)}</div>
@@ -115,19 +108,16 @@ export default function ProjectsPage() {
                 <div><span className="text-slate-500">篇幅：</span>{cleanText(project.lengthType)}</div>
                 <div><span className="text-slate-500">更新：</span>{new Date(project.updatedAt).toLocaleDateString()}</div>
               </div>
-              <button
-                onClick={() => router.push(getNextPage(project))}
-                className="w-full py-2 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-sm font-medium transition"
-              >
+              <button onClick={() => router.push("/projects/" + project.id)} className="w-full py-2 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-sm font-medium transition">
                 {project.status === "READY_FOR_NEXT_CHAPTER" ? "继续创作下一章" : "继续创作"}
               </button>
-              {project.lastAcceptedChapterNo && project.lastAcceptedChapterNo > 0 && (
+              {!!project.lastAcceptedChapterNo && project.lastAcceptedChapterNo > 0 && (
                 <div className="text-xs text-slate-500 text-center mt-1">已写至第 {project.lastAcceptedChapterNo} 章</div>
               )}
-            </div>
+            </article>
           ))}
-        </div>
+        </section>
       )}
-    </div>
+    </main>
   )
 }

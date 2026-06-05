@@ -148,3 +148,96 @@ export interface TensionCurvePointDto {
   suggestions?: string
   createdAt: string
 }
+
+export interface ScenePlanDto {
+  id: string
+  projectId: string
+  chapterNo: number
+  sceneNo: number
+  sceneTitle: string
+  sceneType: string
+  sceneGoal: string
+  location?: string
+  characters?: string
+  conflict?: string
+  tensionTarget: number
+  coolPointTarget: number
+  hookRequirement?: string
+  status: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface SceneDraftDto {
+  id: string
+  projectId: string
+  chapterNo: number
+  scenePlanId: string
+  sceneNo: number
+  content: string
+  wordCount: number
+  generationMode: string
+  status: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface SceneValidationDto {
+  id: string
+  projectId: string
+  chapterNo: number
+  scenePlanId: string
+  sceneDraftId: string
+  overallScore: number
+  goalAchieved: boolean
+  consistencyScore: number
+  characterScore: number
+  conflictScore: number
+  rhythmScore: number
+  tensionScore: number
+  hookScore: number
+  problems?: string
+  suggestions?: string
+  needsRepair: boolean
+  repairInstructions?: string
+  createdAt: string
+}
+
+export interface SceneLoopRunDto {
+  id: string
+  projectId: string
+  chapterNo: number
+  status: string
+  totalScenes: number
+  completedScenes: number
+  repairedScenes: number
+  failedScenes: number
+  startedAt: string
+  finishedAt?: string
+  errorMessage?: string
+}
+
+export interface ChapterCompositionDto {
+  id: string
+  projectId: string
+  chapterNo: number
+  loopRunId?: string
+  sceneDraftIds: string
+  composedContent: string
+  transitionNotes?: string
+  polishNotes?: string
+  wordCount: number
+  createdAt: string
+}
+
+export interface ReactiveGenerationResultDto {
+  loopRunId: string
+  projectId: string
+  chapterNo: number
+  sceneCount: number
+  repairedSceneCount: number
+  failedSceneCount: number
+  compositionId?: string
+  chapterId?: string
+  status: 'COMPLETED' | 'FAILED'
+}

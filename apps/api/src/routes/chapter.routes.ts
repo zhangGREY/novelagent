@@ -2,12 +2,18 @@
 import { orchestrator } from '../services/NovelOrchestrator'
 import { chapterRepository } from '../repositories/ChapterRepository'
 import { reviewRepository } from '../repositories/ReviewRepository'
+import { reactiveGenerationLoop } from '../services/scene/V30SceneServices'
 
 export async function chapterRoutes(server: FastifyInstance) {
   server.post('/projects/:id/chapters/generate', async (request) => {
     const { id } = request.params as { id: string }
-    const body = request.body as { chapterNo?: number }
+    const body = request.body as { chapterNo?: number; mode?: 'chapter' | 'scene' }
     const chapterNo = body.chapterNo || 1
+    if (body.mode === 'scene') {
+      const result = await reactiveGenerationLoop.generateChapterByScenes({ projectId: id, chapterNo, options: { forceReplan: true, autoCompose: true } })
+      const chapter = await chapterRepository.findByProjectAndNo(id, chapterNo)
+      return { success: true, data: { chapter, sceneResult: result } }
+    }
     await orchestrator.generateChapter(id, chapterNo)
     const chapter = await chapterRepository.findByProjectAndNo(id, chapterNo)
     return { success: true, data: chapter }

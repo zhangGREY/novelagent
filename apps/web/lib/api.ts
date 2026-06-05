@@ -1,5 +1,7 @@
 ﻿import type { Project, Constraint, ChapterSummary, StoryEvent, CharacterState, ForeshadowingItem, TemporalState, EventLogEntry, StateSnapshotEntry, ChapterVersionEntry, MemoryPipelineResult, LLMSettingsDto, LLMSettingsTestResult, UpdateLLMSettingsInput, ExperienceEvaluation, TensionCurvePoint } from "./types"
 
+import type { ScenePlan, SceneDraft, SceneLoopRun, ChapterComposition } from "./types"
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api'
 
 export async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
@@ -143,4 +145,24 @@ export const api = {
   getTensionAnalysis: (id: string) => apiFetch<any>('/projects/' + id + '/tension-analysis'),
   getCreativeAnalysis: (id: string) => apiFetch<any>('/projects/' + id + '/creative-analysis'),
   generateCreativeAnalysis: (id: string) => apiFetch<any>('/projects/' + id + '/creative-analysis/generate', { method: 'POST' }),
+  // V3.0 scene generation APIs
+  planScenes: (id: string, chapterNo: number, forceRegenerate = false) =>
+    apiFetch<ScenePlan[]>('/projects/' + id + '/chapters/' + chapterNo + '/scenes/plan', { method: 'POST', body: JSON.stringify({ forceRegenerate }) }),
+  getScenePlans: (id: string, chapterNo: number) => apiFetch<ScenePlan[]>('/projects/' + id + '/chapters/' + chapterNo + '/scenes/plans'),
+  generateScene: (id: string, chapterNo: number, sceneNo: number) =>
+    apiFetch<SceneDraft>('/projects/' + id + '/chapters/' + chapterNo + '/scenes/' + sceneNo + '/generate', { method: 'POST' }),
+  getSceneDrafts: (id: string, chapterNo: number) => apiFetch<SceneDraft[]>('/projects/' + id + '/chapters/' + chapterNo + '/scenes/drafts'),
+  getSceneDetail: (id: string, chapterNo: number, sceneNo: number) =>
+    apiFetch<any>('/projects/' + id + '/chapters/' + chapterNo + '/scenes/' + sceneNo),
+  validateScene: (id: string, chapterNo: number, sceneNo: number) =>
+    apiFetch<any>('/projects/' + id + '/chapters/' + chapterNo + '/scenes/' + sceneNo + '/validate', { method: 'POST' }),
+  repairScene: (id: string, chapterNo: number, sceneNo: number) =>
+    apiFetch<any>('/projects/' + id + '/chapters/' + chapterNo + '/scenes/' + sceneNo + '/repair', { method: 'POST' }),
+  generateSceneLoop: (id: string, chapterNo: number, options?: any) =>
+    apiFetch<any>('/projects/' + id + '/chapters/' + chapterNo + '/scenes/generate-loop', { method: 'POST', body: JSON.stringify(options || { forceReplan: true, autoCompose: true }) }),
+  getSceneLoopRuns: (id: string, chapterNo: number) => apiFetch<SceneLoopRun[]>('/projects/' + id + '/chapters/' + chapterNo + '/scenes/loop-runs'),
+  composeScenes: (id: string, chapterNo: number) =>
+    apiFetch<ChapterComposition>('/projects/' + id + '/chapters/' + chapterNo + '/scenes/compose', { method: 'POST' }),
+  getSceneComposition: (id: string, chapterNo: number) =>
+    apiFetch<ChapterComposition | null>('/projects/' + id + '/chapters/' + chapterNo + '/scenes/composition'),
 }

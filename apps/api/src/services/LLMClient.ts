@@ -234,6 +234,60 @@ function mockResponse(stage: string, prompt: string) {
         nextChapterSuggestions: ['下一章提高危机等级', '安排一次公开反击', '补充主角短期目标的代价'],
         tensionAdvice: '保持上升趋势，但每3章安排一次短暂回落用于铺垫更大爆点。',
       }
+    case 'scene_plan':
+      return {
+        scenes: [
+          { sceneNo: 1, sceneTitle: `第${chapterNo}章-引入危机`, sceneType: 'SETUP', sceneGoal: '交代本章目标并引出外部压力', location: '丹宗外门', characters: ['林焱', '苏瑶'], conflict: '试炼规则突然改变', tensionTarget: 62, coolPointTarget: 55, hookRequirement: '结尾出现强敌名字', requiredEvents: ['试炼开始'], requiredStateChanges: ['林焱目标明确'], relatedTemplates: ['危机救场模板'], relatedForeshadowing: ['龙城线索'] },
+          { sceneNo: 2, sceneTitle: `第${chapterNo}章-正面冲突`, sceneType: 'CONFLICT', sceneGoal: '让主角与对手发生可感知对抗', location: '试炼场', characters: ['林焱', '萧寒'], conflict: '对手布下丹火陷阱', tensionTarget: 78, coolPointTarget: 72, hookRequirement: '主角发现破局机会', requiredEvents: ['丹火陷阱爆发'], requiredStateChanges: ['冲突升级'], relatedTemplates: ['打脸反击模板'], relatedForeshadowing: ['异火波动'] },
+          { sceneNo: 3, sceneTitle: `第${chapterNo}章-爽点反击`, sceneType: 'COOL_POINT', sceneGoal: '完成本章主要爽点并留下下一章钩子', location: '试炼场中心', characters: ['林焱', '苏瑶', '萧寒'], conflict: '主角公开反击', tensionTarget: 86, coolPointTarget: 90, hookRequirement: '龙魂提示真正敌人即将露面', requiredEvents: ['炼成新丹', '反击成功'], requiredStateChanges: ['主角声望提升'], relatedTemplates: ['升级突破模板'], relatedForeshadowing: ['真正敌人'] },
+        ],
+      }
+    case 'scene_write':
+      return {
+        content: `场景正文。林焱踏入丹宗试炼场，灵火沿着石纹游走，逼得围观弟子纷纷后退。他没有急着出手，而是借龙魂推演阵纹破绽，在众人质疑中稳住丹炉。对手的冷笑刚刚响起，炉中丹香已经反压全场，新的危机也在场外悄然逼近。`,
+        usedTemplates: ['打脸反击模板'],
+        usedRules: ['冲突递进', '结尾钩子'],
+        wordCount: 280,
+      }
+    case 'scene_validate':
+      return {
+        overallScore: 82,
+        goalAchieved: true,
+        consistencyScore: 84,
+        characterScore: 82,
+        conflictScore: 83,
+        rhythmScore: 80,
+        tensionScore: 82,
+        hookScore: 81,
+        problems: [],
+        suggestions: ['可以继续强化围观反应'],
+        needsRepair: false,
+        repairInstructions: '',
+      }
+    case 'scene_repair':
+      return {
+        afterContent: `修复后场景正文。林焱踏入丹宗试炼场，先观察灵火流向，再借龙魂推演阵纹破绽。对手引爆丹火陷阱时，他没有退，反而以更稳的控火手法炼成新丹，让全场质疑变成惊呼。场外，一道真正危险的视线锁定了他。`,
+        repairResult: { fixedProblems: ['强化目标达成', '补足结尾钩子'], notes: '保留原场景事件，仅增强冲突与钩子。' },
+      }
+    case 'scene_state_patch':
+      return {
+        characterChanges: [{ name: '林焱', change: '试炼中声望提升，确认丹火陷阱与龙城线索有关' }],
+        locationChanges: [{ location: '丹宗试炼场', change: '丹火陷阱暴露' }],
+        conflictChanges: [{ title: '丹宗外门竞争', change: '冲突升级' }],
+        foreshadowingChanges: [{ content: '真正敌人即将露面', status: 'OPEN' }],
+        itemChanges: [],
+        powerChanges: [{ name: '林焱', change: '控火能力提升' }],
+        relationshipChanges: [{ from: '苏瑶', to: '林焱', change: '信任加深' }],
+        eventCandidates: [{ title: '试炼反击成功', importance: 4 }],
+      }
+    case 'scene_compose':
+      return {
+        title: `第${chapterNo}章 丹道试炼${chapterNo}`,
+        composedContent: `第${chapterNo}章 丹道试炼${chapterNo}\n\n林焱踏入丹宗试炼场时，灵火已经沿着石纹游走。苏瑶低声提醒他，今日的试炼规则被人临时改过。林焱没有急着出手，而是借龙魂推演阵纹破绽。\n\n对手萧寒冷笑着引爆丹火陷阱，围观弟子一片哗然。林焱稳住丹炉，以更细的控火手法反压火势，丹香很快盖过了陷阱中的焦灼气。\n\n当新丹成形，萧寒的脸色终于变了。林焱收丹而立，龙魂却在识海中低声提醒：真正的敌人，还没有入场。`,
+        transitionNotes: ['补充场景间过渡', '统一丹宗试炼语气'],
+        polishNotes: ['保留冲突递进', '强化章末钩子'],
+        wordCount: 420,
+      }
     default:
       return { message: 'Mock response for ' + stage, chapterNo }
   }

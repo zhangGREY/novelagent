@@ -1,3 +1,4 @@
+import './utils/loadEnv'
 import Fastify from 'fastify'
 import cors from '@fastify/cors'
 import { healthRoutes } from './routes/health.routes'
@@ -17,6 +18,7 @@ import { snapshotRoutes } from './routes/snapshot.routes'
 import { chapterVersionRoutes } from './routes/chapterVersion.routes'
 import { liveStateCacheRoutes } from './routes/liveStateCache.routes'
 import { v25Routes } from './routes/v25.routes'
+import { sceneRoutes } from './routes/scene.routes'
 import { AppError, createErrorResponse } from './utils/errors'
 import { logger } from './utils/logger'
 import { registerAllPrompts } from './prompts/index'
@@ -56,6 +58,7 @@ async function main() {
   server.register(chapterVersionRoutes, { prefix: '/api' })
   server.register(liveStateCacheRoutes, { prefix: '/api' })
   server.register(v25Routes, { prefix: '/api' })
+  server.register(sceneRoutes, { prefix: '/api' })
 
   try {
     await server.listen({ port: PORT, host: '0.0.0.0' })

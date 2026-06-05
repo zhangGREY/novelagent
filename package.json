@@ -12,6 +12,7 @@
     "db:seed": "pnpm --filter @novel-agent/api prisma:seed",
     "db:studio": "pnpm --filter @novel-agent/api prisma:studio",
     "db:v25": "node prisma/apply_v25_migration.js",
+    "db:v30": "node prisma/apply_v30_migration.js",
     "seed:v25": "pnpm --filter @novel-agent/api exec tsx scripts/seed-v25-knowledge.ts"
   },
   "devDependencies": {

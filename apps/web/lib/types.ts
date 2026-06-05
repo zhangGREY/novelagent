@@ -237,3 +237,55 @@ export interface TensionCurvePoint {
   suggestions?: string
   createdAt: string
 }
+
+export interface ScenePlan {
+  id: string
+  projectId: string
+  chapterNo: number
+  sceneNo: number
+  sceneTitle: string
+  sceneType: string
+  sceneGoal: string
+  location?: string
+  characters?: string
+  conflict?: string
+  tensionTarget: number
+  coolPointTarget: number
+  hookRequirement?: string
+  status: string
+}
+
+export interface SceneDraft {
+  id: string
+  projectId: string
+  chapterNo: number
+  sceneNo: number
+  content: string
+  wordCount: number
+  status: string
+}
+
+export interface SceneLoopRun {
+  id: string
+  projectId: string
+  chapterNo: number
+  status: string
+  totalScenes: number
+  completedScenes: number
+  repairedScenes: number
+  failedScenes: number
+  startedAt: string
+  finishedAt?: string
+  errorMessage?: string
+}
+
+export interface ChapterComposition {
+  id: string
+  projectId: string
+  chapterNo: number
+  sceneDraftIds: string
+  composedContent: string
+  transitionNotes?: string
+  polishNotes?: string
+  wordCount: number
+}

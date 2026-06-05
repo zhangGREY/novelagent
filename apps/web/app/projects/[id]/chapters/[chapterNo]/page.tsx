@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { api, apiFetch } from "@/lib/api"
-import type { ChapterVersionEntry, ExperienceEvaluation, MemoryPipelineResult } from "@/lib/types"
+import type { ChapterComposition, ChapterVersionEntry, ExperienceEvaluation, MemoryPipelineResult, SceneDraft, SceneLoopRun, ScenePlan } from "@/lib/types"
 
 const STATUS_BADGE: Record<string, { label: string; color: string }> = {
   DRAFT: { label: "草稿", color: "bg-slate-600/30 text-slate-300 border-slate-500/30" },
@@ -65,6 +65,10 @@ export default function ChapterPage() {
   const [allChapters, setAllChapters] = useState<any[]>([])
   const [versions, setVersions] = useState<ChapterVersionEntry[]>([])
   const [experienceEvaluation, setExperienceEvaluation] = useState<ExperienceEvaluation | null>(null)
+  const [scenePlans, setScenePlans] = useState<ScenePlan[]>([])
+  const [sceneDrafts, setSceneDrafts] = useState<SceneDraft[]>([])
+  const [sceneLoopRuns, setSceneLoopRuns] = useState<SceneLoopRun[]>([])
+  const [sceneComposition, setSceneComposition] = useState<ChapterComposition | null>(null)
   const [reviewData, setReviewData] = useState<any>(null)
   const [polishData, setPolishData] = useState<any>(null)
   const [pipelineResult, setPipelineResult] = useState<MemoryPipelineResult | null>(null)
@@ -97,6 +101,23 @@ export default function ChapterPage() {
         setExperienceEvaluation(await api.getChapterExperienceEvaluation(id, no))
       } catch {
         setExperienceEvaluation(null)
+      }
+      try {
+        const [plans, drafts, runs, composition] = await Promise.all([
+          api.getScenePlans(id, no),
+          api.getSceneDrafts(id, no),
+          api.getSceneLoopRuns(id, no),
+          api.getSceneComposition(id, no),
+        ])
+        setScenePlans(plans)
+        setSceneDrafts(drafts)
+        setSceneLoopRuns(runs)
+        setSceneComposition(composition)
+      } catch {
+        setScenePlans([])
+        setSceneDrafts([])
+        setSceneLoopRuns([])
+        setSceneComposition(null)
       }
 
       const logs = logsData || []
@@ -177,6 +198,32 @@ export default function ChapterPage() {
       setExperienceEvaluation(await api.evaluateChapterExperience(id, no))
     } catch (e: any) {
       setError(e.message || "经验评分失败")
+    } finally {
+      setGenerating("")
+    }
+  }
+
+  const handleSceneLoop = async () => {
+    setGenerating("scene-loop")
+    setError("")
+    try {
+      await api.generateSceneLoop(id, no, { forceReplan: scenePlans.length === 0, autoCompose: true })
+      await load()
+    } catch (e: any) {
+      setError(e.message || "场景级生成失败")
+    } finally {
+      setGenerating("")
+    }
+  }
+
+  const handlePlanScenes = async () => {
+    setGenerating("scene-plan")
+    setError("")
+    try {
+      setScenePlans(await api.planScenes(id, no, true))
+      await load()
+    } catch (e: any) {
+      setError(e.message || "场景规划失败")
     } finally {
       setGenerating("")
     }
@@ -321,6 +368,71 @@ export default function ChapterPage() {
           </div>
         </section>
       )}
+
+      <section className="bg-slate-800/50 rounded-lg p-5 border border-slate-700 space-y-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-lg font-semibold text-cyan-300">V3.0 场景级生成</h2>
+            <p className="text-xs text-slate-400 mt-1">先规划场景，再逐场景生成、校验、修复、提取状态补丁，最后合成为完整章节。</p>
+          </div>
+          <div className="flex gap-2">
+            <button onClick={handlePlanScenes} disabled={!!generating} className="px-3 py-2 bg-slate-700 hover:bg-slate-600 disabled:bg-slate-700 rounded-lg text-sm transition">
+              {generating === "scene-plan" ? "规划中..." : "重新规划"}
+            </button>
+            <button onClick={handleSceneLoop} disabled={!!generating} className="px-3 py-2 bg-cyan-600 hover:bg-cyan-500 disabled:bg-slate-600 rounded-lg text-sm font-medium transition">
+              {generating === "scene-loop" ? "场景循环中..." : "场景级生成"}
+            </button>
+          </div>
+        </div>
+
+        {sceneLoopRuns[0] && (
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+            <div className="bg-slate-700/50 rounded-lg p-2">状态：{sceneLoopRuns[0].status}</div>
+            <div className="bg-slate-700/50 rounded-lg p-2">场景：{sceneLoopRuns[0].completedScenes}/{sceneLoopRuns[0].totalScenes}</div>
+            <div className="bg-slate-700/50 rounded-lg p-2">修复：{sceneLoopRuns[0].repairedScenes}</div>
+            <div className="bg-slate-700/50 rounded-lg p-2">失败：{sceneLoopRuns[0].failedScenes}</div>
+            <div className="bg-slate-700/50 rounded-lg p-2">合成：{sceneComposition ? "已完成" : "未完成"}</div>
+          </div>
+        )}
+
+        {scenePlans.length === 0 ? (
+          <div className="text-sm text-slate-500 text-center py-4 border border-dashed border-slate-700 rounded-lg">暂无场景计划。点击“场景级生成”会自动规划并生成本章。</div>
+        ) : (
+          <div className="space-y-3">
+            {scenePlans.map((plan) => {
+              const draft = sceneDrafts.find((item) => item.sceneNo === plan.sceneNo)
+              return (
+                <div key={plan.id} className="bg-slate-900/40 rounded-lg border border-slate-700 p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="text-xs text-cyan-300">场景 {plan.sceneNo} · {plan.sceneType}</span>
+                      <h3 className="font-medium text-slate-100">{plan.sceneTitle}</h3>
+                    </div>
+                    <span className="text-xs px-2 py-1 rounded bg-slate-700 text-slate-300">{plan.status}</span>
+                  </div>
+                  <p className="text-sm text-slate-400">{plan.sceneGoal}</p>
+                  <div className="grid sm:grid-cols-3 gap-2 text-xs text-slate-500">
+                    <span>地点：{plan.location || "未指定"}</span>
+                    <span>张力目标：{plan.tensionTarget}</span>
+                    <span>爽点目标：{plan.coolPointTarget}</span>
+                  </div>
+                  {draft && <p className="text-sm text-slate-300 line-clamp-3 whitespace-pre-wrap">{draft.content}</p>}
+                </div>
+              )
+            })}
+          </div>
+        )}
+
+        {sceneComposition && (
+          <div className="bg-cyan-900/20 border border-cyan-700/30 rounded-lg p-3">
+            <div className="flex items-center justify-between mb-2">
+              <h3 className="text-sm font-medium text-cyan-200">章节合成结果</h3>
+              <span className="text-xs text-slate-500">{sceneComposition.wordCount} 字</span>
+            </div>
+            <p className="text-sm text-slate-300 line-clamp-5 whitespace-pre-wrap">{sceneComposition.composedContent}</p>
+          </div>
+        )}
+      </section>
 
       {viewMode === "single" ? (
         <div className="space-y-4">

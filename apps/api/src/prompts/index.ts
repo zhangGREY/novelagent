@@ -13,6 +13,7 @@ import '../prompts/character_state'
 import '../prompts/foreshadowing'
 import '../prompts/continuation_chapter_v2'
 import '../prompts/v25'
+import '../prompts/scene'
 
 export function registerAllPrompts(): void {
   logger.info('All prompt templates registered')
