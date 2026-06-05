@@ -51,3 +51,100 @@ export interface ConstraintDto {
   createdAt: string
   updatedAt: string
 }
+
+export interface KnowledgeEntryDto {
+  id: string
+  projectId?: string
+  scope: string
+  category: string
+  title: string
+  content: string
+  tags?: string
+  priority: number
+  isActive: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface GenreRuleDto {
+  id: string
+  genre: string
+  ruleType: string
+  title: string
+  content: string
+  examples?: string
+  priority: number
+  isActive: boolean
+}
+
+export interface WritingTemplateDto {
+  id: string
+  name: string
+  templateType: string
+  genre?: string
+  description: string
+  structure: string
+  triggerTags?: string
+  priority: number
+  isActive: boolean
+}
+
+export interface StyleCorpusDto {
+  id: string
+  projectId?: string
+  styleName: string
+  genre?: string
+  contentType: string
+  sampleText: string
+  styleNotes?: string
+  tags?: string
+  isActive: boolean
+}
+
+export interface ExperienceRuleDto {
+  id: string
+  ruleName: string
+  ruleCategory: string
+  applyStage: string
+  genre?: string
+  content: string
+  checkPrompt?: string
+  weight: number
+  isActive: boolean
+}
+
+export interface ExperienceEvaluationDto {
+  id: string
+  projectId: string
+  chapterId: string
+  chapterNo: number
+  overallScore: number
+  coolPointScore?: number
+  conflictScore?: number
+  rhythmScore?: number
+  hookScore?: number
+  characterScore?: number
+  commercialScore?: number
+  problems?: string
+  suggestions?: string
+  matchedRules?: string
+  usedTemplates?: string
+  createdAt: string
+}
+
+export interface TensionCurvePointDto {
+  id: string
+  projectId: string
+  chapterId?: string
+  chapterNo: number
+  conflictLevel: number
+  coolPointLevel: number
+  crisisLevel: number
+  emotionLevel: number
+  infoDensity: number
+  hookLevel: number
+  overallTension: number
+  analysis?: string
+  suggestions?: string
+  createdAt: string
+}

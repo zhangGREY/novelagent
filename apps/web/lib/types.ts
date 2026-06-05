@@ -201,3 +201,39 @@ export interface LLMSettingsTestResult {
   model?: string
   provider?: string
 }
+
+export interface ExperienceEvaluation {
+  id: string
+  projectId: string
+  chapterId: string
+  chapterNo: number
+  overallScore: number
+  coolPointScore?: number
+  conflictScore?: number
+  rhythmScore?: number
+  hookScore?: number
+  characterScore?: number
+  commercialScore?: number
+  problems?: string
+  suggestions?: string
+  matchedRules?: string
+  usedTemplates?: string
+  createdAt: string
+}
+
+export interface TensionCurvePoint {
+  id: string
+  projectId: string
+  chapterId?: string
+  chapterNo: number
+  conflictLevel: number
+  coolPointLevel: number
+  crisisLevel: number
+  emotionLevel: number
+  infoDensity: number
+  hookLevel: number
+  overallTension: number
+  analysis?: string
+  suggestions?: string
+  createdAt: string
+}

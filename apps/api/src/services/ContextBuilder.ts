@@ -2,6 +2,7 @@ import { prisma } from '../lib/prisma'
 import { temporalStateService } from './TemporalStateService'
 import { snapshotService } from './SnapshotService'
 import { eventLogService } from './EventLogService'
+import { retrievalService, tensionCurveService } from './V25KnowledgeServices'
 
 export class ContextBuilder {
   async buildConceptContext(projectId: string) {
@@ -264,6 +265,36 @@ export class ContextBuilder {
     }
 
     return context
+  }
+
+  // V2.5: V2 temporal context plus knowledge, templates, style samples, experience rules, and tension analysis.
+  async buildChapterContextV25(input: { projectId: string; chapterNo: number; maxTokens?: number }) {
+    const baseContext = await this.buildChapterContextV2(input)
+    const [retrieval, tensionAnalysis] = await Promise.all([
+      retrievalService.retrieveForChapterGeneration({ projectId: input.projectId, chapterNo: input.chapterNo }),
+      tensionCurveService.analyzeRecentTension({ projectId: input.projectId, chapterNo: input.chapterNo - 1, windowSize: 5 }),
+    ])
+    return {
+      ...baseContext,
+      knowledgeEntries: retrieval.knowledgeEntries,
+      genreRules: retrieval.genreRules,
+      writingTemplates: retrieval.writingTemplates,
+      styleCorpus: retrieval.styleCorpus,
+      experienceRules: retrieval.experienceRules,
+      recentTensionPoints: retrieval.recentTensionPoints,
+      tensionAnalysis,
+      retrievalMeta: retrieval.retrievalMeta,
+      contextMeta: {
+        ...baseContext.contextMeta,
+        builderVersion: '2.5' as const,
+        knowledgeCount: retrieval.knowledgeEntries.length,
+        genreRuleCount: retrieval.genreRules.length,
+        templateCount: retrieval.writingTemplates.length,
+        styleCorpusCount: retrieval.styleCorpus.length,
+        experienceRuleCount: retrieval.experienceRules.length,
+        tensionPointCount: retrieval.recentTensionPoints.length,
+      },
+    }
   }
 
 }

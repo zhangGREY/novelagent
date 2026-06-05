@@ -1,4 +1,8 @@
+import path from 'node:path'
 import { defineConfig } from 'vitest/config'
+
+process.env.DATABASE_URL ||= 'file:' + path.resolve(__dirname, '../../prisma/dev.db').replace(/\\/g, '/')
+process.env.APP_ENV ||= 'test'
 
 export default defineConfig({
   test: {

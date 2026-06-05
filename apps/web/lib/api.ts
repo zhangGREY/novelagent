@@ -1,4 +1,4 @@
-import type { Project, Constraint, ChapterSummary, StoryEvent, CharacterState, ForeshadowingItem, TemporalState, EventLogEntry, StateSnapshotEntry, ChapterVersionEntry, MemoryPipelineResult, LLMSettingsDto, LLMSettingsTestResult, UpdateLLMSettingsInput } from "./types"
+import type { Project, Constraint, ChapterSummary, StoryEvent, CharacterState, ForeshadowingItem, TemporalState, EventLogEntry, StateSnapshotEntry, ChapterVersionEntry, MemoryPipelineResult, LLMSettingsDto, LLMSettingsTestResult, UpdateLLMSettingsInput, ExperienceEvaluation, TensionCurvePoint } from "./types"
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api'
 
@@ -80,4 +80,54 @@ export const api = {
   restoreChapterVersion: (id: string, chapterNo: number, versionId: string) => apiFetch<any>('/projects/' + id + '/chapters/' + chapterNo + '/versions/' + versionId + '/restore', { method: 'POST' }),
   getLiveStateCache: (id: string) => apiFetch<any>('/projects/' + id + '/live-state-cache'),
   refreshLiveStateCache: (id: string) => apiFetch<any>('/projects/' + id + '/live-state-cache/refresh', { method: 'POST' }),
+  // V2.5 knowledge and experience APIs
+  seedV25Defaults: () => apiFetch<any>('/v25/seed', { method: 'POST' }),
+  getKnowledge: (filters?: any) => {
+    const params = new URLSearchParams()
+    if (filters?.scope) params.set('scope', filters.scope)
+    if (filters?.category) params.set('category', filters.category)
+    const qs = params.toString()
+    return apiFetch<any[]>('/knowledge' + (qs ? '?' + qs : ''))
+  },
+  createKnowledge: (input: any) => apiFetch<any>('/knowledge', { method: 'POST', body: JSON.stringify(input) }),
+  updateKnowledge: (id: string, input: any) => apiFetch<any>('/knowledge/' + id, { method: 'PATCH', body: JSON.stringify(input) }),
+  getGenreRules: (filters?: any) => {
+    const params = new URLSearchParams()
+    if (filters?.genre) params.set('genre', filters.genre)
+    if (filters?.ruleType) params.set('ruleType', filters.ruleType)
+    const qs = params.toString()
+    return apiFetch<any[]>('/genre-rules' + (qs ? '?' + qs : ''))
+  },
+  getWritingTemplates: (filters?: any) => {
+    const params = new URLSearchParams()
+    if (filters?.genre) params.set('genre', filters.genre)
+    if (filters?.templateType) params.set('templateType', filters.templateType)
+    const qs = params.toString()
+    return apiFetch<any[]>('/writing-templates' + (qs ? '?' + qs : ''))
+  },
+  getStyleCorpus: (filters?: any) => {
+    const params = new URLSearchParams()
+    if (filters?.genre) params.set('genre', filters.genre)
+    if (filters?.styleName) params.set('styleName', filters.styleName)
+    const qs = params.toString()
+    return apiFetch<any[]>('/style-corpus' + (qs ? '?' + qs : ''))
+  },
+  getExperienceRules: (filters?: any) => {
+    const params = new URLSearchParams()
+    if (filters?.genre) params.set('genre', filters.genre)
+    if (filters?.applyStage) params.set('applyStage', filters.applyStage)
+    const qs = params.toString()
+    return apiFetch<any[]>('/experience-rules' + (qs ? '?' + qs : ''))
+  },
+  evaluateChapterExperience: (id: string, chapterNo: number) =>
+    apiFetch<ExperienceEvaluation>('/projects/' + id + '/chapters/' + chapterNo + '/experience-evaluate', { method: 'POST' }),
+  getChapterExperienceEvaluation: (id: string, chapterNo: number) =>
+    apiFetch<ExperienceEvaluation | null>('/projects/' + id + '/chapters/' + chapterNo + '/experience-evaluation'),
+  getExperienceEvaluations: (id: string) => apiFetch<ExperienceEvaluation[]>('/projects/' + id + '/experience-evaluations'),
+  getTensionCurve: (id: string) => apiFetch<TensionCurvePoint[]>('/projects/' + id + '/tension-curve'),
+  createTensionCurvePoint: (id: string, chapterNo: number) =>
+    apiFetch<TensionCurvePoint>('/projects/' + id + '/chapters/' + chapterNo + '/tension-curve', { method: 'POST' }),
+  getTensionAnalysis: (id: string) => apiFetch<any>('/projects/' + id + '/tension-analysis'),
+  getCreativeAnalysis: (id: string) => apiFetch<any>('/projects/' + id + '/creative-analysis'),
+  generateCreativeAnalysis: (id: string) => apiFetch<any>('/projects/' + id + '/creative-analysis/generate', { method: 'POST' }),
 }

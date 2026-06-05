@@ -13,25 +13,50 @@ export class ChapterGenerator {
   async generate(projectId: string, chapterNo: number) {
     await projectRepository.updateStatus(projectId, 'CHAPTER_GENERATING', 'CHAPTER_GENERATING')
     try {
-      const ctx = await contextBuilder.buildChapterContext(projectId, chapterNo)
+      let ctx: any
+      let useV25 = false
+      try {
+        ctx = await contextBuilder.buildChapterContextV25({ projectId, chapterNo })
+        useV25 = true
+      } catch (e) {
+        logger.warn('ContextBuilder V2.5 failed for chapter ' + chapterNo + ', falling back to base context: ' + String(e))
+        ctx = await contextBuilder.buildChapterContext(projectId, chapterNo)
+      }
+
       const prompt = promptService.render('chapter', {
-        project: ctx.project.genre + '/' + ctx.project.style,
+        project: ctx.project ? ctx.project.genre + '/' + ctx.project.style : ctx.projectInfo,
         selectedConcept: JSON.stringify(ctx.selectedConcept),
         worldSettingSummary: JSON.stringify(ctx.worldSetting)?.substring(0, 500),
-        characterSummary: JSON.stringify(ctx.characters)?.substring(0, 500),
+        characterSummary: JSON.stringify(ctx.characters || ctx.characterStates)?.substring(0, 500),
         currentOutline: JSON.stringify(ctx.currentOutline),
-        constraints: ctx.constraints.map((c: any) => c.content).join('；') || '无',
+        constraints: (ctx.constraints || []).map((c: any) => c.content).join('\n') || '',
         chapterNo: String(chapterNo),
+        knowledgeContext: JSON.stringify({
+          knowledgeEntries: ctx.knowledgeEntries || [],
+          genreRules: ctx.genreRules || [],
+          writingTemplates: ctx.writingTemplates || [],
+          styleCorpus: ctx.styleCorpus || [],
+          experienceRules: ctx.experienceRules || [],
+          tensionAnalysis: ctx.tensionAnalysis,
+        }),
       })
       const result = await llmClient.generate({ stage: 'chapter', prompt })
       const parsed = parseAndFixJson(result.rawText)
       if (!parsed.success) {
         await aiLogRepository.create({ projectId, stage: 'chapter', prompt, rawResponse: result.rawText, success: false, errorMessage: 'JSON parse failed', modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
         await projectRepository.updateStatus(projectId, 'FAILED')
-        throw new AppError(ErrorCode.LLM_JSON_PARSE_FAILED, 'AI 输出解析失败')
+        throw new AppError(ErrorCode.LLM_JSON_PARSE_FAILED, 'AI output parse failed')
       }
       const data = parsed.parsed as any
-      const chapter = await chapterRepository.create({ projectId, chapterNo, title: data.title || '第' + chapterNo + '章', content: data.content || '', wordCount: data.wordCount || 0, rawResponse: result.rawText, status: 'CHAPTER_GENERATED' })
+      const chapter = await chapterRepository.create({
+        projectId,
+        chapterNo,
+        title: data.title || ('第' + chapterNo + '章'),
+        content: data.content || '',
+        wordCount: data.wordCount || 0,
+        rawResponse: result.rawText,
+        status: 'CHAPTER_GENERATED',
+      })
       await chapterVersionService.createVersion({
         projectId,
         chapterId: chapter.id,
@@ -41,10 +66,13 @@ export class ChapterGenerator {
         content: chapter.content,
         changeReason: 'Chapter generated',
       })
-      await aiLogRepository.create({ projectId, stage: 'chapter', prompt, rawResponse: result.rawText, parsedResult: JSON.stringify(data), success: true, modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
+      await aiLogRepository.create({ projectId, stage: useV25 ? 'chapter_v25' : 'chapter', prompt, rawResponse: result.rawText, parsedResult: JSON.stringify(data), success: true, modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
       await projectRepository.updateStatus(projectId, 'CHAPTER_GENERATED', 'CHAPTER_GENERATED')
     } catch (e) {
-      if (!(e instanceof AppError)) { await projectRepository.updateStatus(projectId, 'FAILED'); logger.error('Chapter generation failed', { error: String(e) }) }
+      if (!(e instanceof AppError)) {
+        await projectRepository.updateStatus(projectId, 'FAILED')
+        logger.error('Chapter generation failed', { error: String(e) })
+      }
       throw e
     }
   }

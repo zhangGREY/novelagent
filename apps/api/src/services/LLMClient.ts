@@ -206,6 +206,28 @@ function mockResponse(stage: string, prompt: string) {
           relationshipState: {},
         },
       }
+    case 'experience_evaluate':
+      return {
+        overallScore: 86,
+        coolPointScore: 88,
+        conflictScore: 84,
+        rhythmScore: 85,
+        hookScore: 89,
+        characterScore: 83,
+        commercialScore: 87,
+        problems: ['冲突代价还可以更具体', '章末危险感可以继续提高'],
+        suggestions: ['增加围观者反应形成爽点扩散', '让反派在结尾抛出更高层级威胁'],
+        matchedRules: ['爽点前置压迫', '冲突递进', '结尾钩子'],
+        usedTemplates: ['打脸反击模板', '危机救场模板'],
+      }
+    case 'creative_analysis':
+      return {
+        summary: '项目主线推进稳定，爽点和张力数据已经形成可追踪闭环。',
+        strengths: ['核心金手指清晰', '章节结尾有持续钩子', '人物状态与事件日志可支撑长篇续写'],
+        risks: ['中段容易重复试炼结构', '反派层级需要逐步抬升'],
+        nextChapterSuggestions: ['下一章提高危机等级', '安排一次公开反击', '补充主角短期目标的代价'],
+        tensionAdvice: '保持上升趋势，但每3章安排一次短暂回落用于铺垫更大爆点。',
+      }
     default:
       return { message: 'Mock response for ' + stage, chapterNo }
   }

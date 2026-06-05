@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { api, apiFetch } from "@/lib/api"
-import type { ChapterVersionEntry, MemoryPipelineResult } from "@/lib/types"
+import type { ChapterVersionEntry, MemoryPipelineResult, ExperienceEvaluation } from "@/lib/types"
 
 const STATUS_BADGE: Record<string, { label: string; color: string }> = {
   DRAFT: { label: "草稿", color: "bg-slate-600/30 text-slate-300 border-slate-500/30" },
@@ -53,6 +53,7 @@ export default function ChapterPage() {
   const [showVersions, setShowVersions] = useState(false)
   const [pipelineResult, setPipelineResult] = useState<MemoryPipelineResult | null>(null)
   const [restoreConfirm, setRestoreConfirm] = useState<string | null>(null)
+  const [experienceEvaluation, setExperienceEvaluation] = useState<ExperienceEvaluation | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -65,6 +66,7 @@ export default function ChapterPage() {
       setChapter(chapterData)
       if (projectData) { setProject(projectData); setAllChapters((projectData as any).chapters || []) }
       try { const v = await api.getChapterVersions(id, no); setVersions(v || []) } catch { setVersions([]) }
+      try { setExperienceEvaluation(await api.getChapterExperienceEvaluation(id, no)) } catch { setExperienceEvaluation(null) }
 
       if (logsData) {
         const logs: any[] = logsData as any[]
@@ -116,6 +118,14 @@ export default function ChapterPage() {
       const data = await api.batchGenerateChapters(id, count as 1 | 3 | 5)
       if ((data as any[]).length > 0) router.push("/projects/" + id + "/chapters/" + (data as any[])[(data as any[]).length - 1].chapterNo)
     } catch (e: any) { setError(e.message || "批量生成失败") }
+    setGenerating("")
+  }
+
+  const handleExperienceEvaluate = async () => {
+    setGenerating("experience"); setError("")
+    try {
+      setExperienceEvaluation(await api.evaluateChapterExperience(id, no))
+    } catch (e: any) { setError(e.message || "经验评分失败") }
     setGenerating("")
   }
 
@@ -255,6 +265,44 @@ export default function ChapterPage() {
         </section>
       )}
 
+      {experienceEvaluation && (
+        <section className="bg-slate-800/50 rounded-xl p-5 border border-slate-700 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold text-indigo-300">经验评分 {experienceEvaluation.overallScore}/100</h2>
+            <span className="text-xs text-slate-500">V2.5</span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            {[
+              ["爽点", experienceEvaluation.coolPointScore],
+              ["冲突", experienceEvaluation.conflictScore],
+              ["节奏", experienceEvaluation.rhythmScore],
+              ["钩子", experienceEvaluation.hookScore],
+              ["人物", experienceEvaluation.characterScore],
+              ["商业化", experienceEvaluation.commercialScore],
+            ].map(([label, score]) => (
+              <div key={label as string} className="bg-slate-700/50 rounded-lg p-3">
+                <div className="text-xs text-slate-400 mb-1">{label}</div>
+                <div className="text-lg font-semibold text-slate-100">{score || "-"}</div>
+              </div>
+            ))}
+          </div>
+          <div className="grid sm:grid-cols-2 gap-4 text-sm">
+            <div>
+              <h3 className="text-sm font-medium text-red-300 mb-2">经验问题</h3>
+              <ul className="list-disc list-inside text-slate-400 space-y-1">
+                {(parseJson(experienceEvaluation.problems) || []).map((item: string, index: number) => <li key={index}>{item}</li>)}
+              </ul>
+            </div>
+            <div>
+              <h3 className="text-sm font-medium text-emerald-300 mb-2">改进建议</h3>
+              <ul className="list-disc list-inside text-slate-400 space-y-1">
+                {(parseJson(experienceEvaluation.suggestions) || []).map((item: string, index: number) => <li key={index}>{item}</li>)}
+              </ul>
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* Content Display */}
       {viewMode === "single" ? (
         <div className="space-y-4">
@@ -369,6 +417,7 @@ export default function ChapterPage() {
         {showReviewBtn && (<button onClick={() => handleAction("review")} disabled={!!generating} className="w-full py-3 bg-amber-600 hover:bg-amber-500 disabled:bg-slate-600 rounded-lg font-medium transition">{generating === "review" ? "自检中..." : "自检本章"}</button>)}
         {showPolishBtn && (<button onClick={() => handleAction("polish")} disabled={!!generating} className="w-full py-3 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-600 rounded-lg font-medium transition">{generating === "polish" ? "润色中..." : "润色优化"}</button>)}
         {showAcceptBtn && (<button onClick={() => handleAction("accept")} disabled={!!generating} className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-600 rounded-lg font-medium transition">{generating === "accept" ? "接受中..." : "接受优化版"}</button>)}
+        {chapter?.content && (<button onClick={handleExperienceEvaluate} disabled={!!generating} className="w-full py-3 bg-slate-700 hover:bg-slate-600 disabled:bg-slate-700 rounded-lg font-medium transition">{generating === "experience" ? "经验评分中..." : "生成 V2.5 经验评分"}</button>)}
         {isFinal && !isPostProcessing && !isPostProcessFailed && (<div className="text-center py-3 text-emerald-400 font-medium">章节已完成</div>)}
       </div>
     </div>

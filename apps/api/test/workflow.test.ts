@@ -16,6 +16,7 @@ import { snapshotService } from '../src/services/SnapshotService'
 import { chapterVersionService } from '../src/services/ChapterVersionService'
 import { contextBuilder } from '../src/services/ContextBuilder'
 import { LLMConfig, llmConfigStore } from '../src/services/LLMConfigStore'
+import { creativeAnalysisService, experienceEvaluationService, retrievalService, tensionCurveService, v25SeedDataService } from '../src/services/V25KnowledgeServices'
 import { ProjectStatus, getAllowedActions, getAllowedTransitions } from '@novel-agent/shared'
 import { AppError, ErrorCode } from '../src/utils/errors'
 
@@ -104,6 +105,7 @@ beforeAll(async () => {
   registerAllPrompts()
   originalLlmConfig = await llmConfigStore.getActiveConfig()
   await llmConfigStore.setConfig({ provider: 'mock', model: 'mock-model' })
+  await v25SeedDataService.seedDefaults()
   await cleanup()
 })
 
@@ -267,5 +269,50 @@ describe('NovelAgent V2.0 memory, snapshots, versions, and context', () => {
     expect(chapters).toHaveLength(30)
     expect(snapshots.filter(s => s.snapshotType === 'AUTO_CHAPTER_INTERVAL').map(s => s.chapterNo)).toEqual([5, 10, 15, 20, 25, 30])
     expect(eventLogs.length).toBeGreaterThanOrEqual(30)
+  })
+})
+
+describe('NovelAgent V2.5 knowledge and experience layer', () => {
+  it('seeds default knowledge, rules, templates, style corpus, and experience rules idempotently', async () => {
+    const first = await v25SeedDataService.seedDefaults()
+    const second = await v25SeedDataService.seedDefaults()
+
+    expect(second).toEqual(first)
+    expect(second.knowledge).toBeGreaterThan(0)
+    expect(second.genreRules).toBeGreaterThan(0)
+    expect(second.templates).toBeGreaterThan(0)
+    expect(second.experienceRules).toBeGreaterThan(0)
+    expect(second.styleCorpus).toBeGreaterThan(0)
+  })
+
+  it('builds V2.5 context with retrieval results and tension analysis', async () => {
+    const project = await buildProjectToOutline('v25-context')
+    await generateReviewPolishAccept(project.id, 1)
+
+    const retrieval = await retrievalService.retrieveForChapterGeneration({ projectId: project.id, chapterNo: 2 })
+    const ctx = await contextBuilder.buildChapterContextV25({ projectId: project.id, chapterNo: 2 })
+
+    expect(retrieval.retrievalMeta.resultCount).toBeGreaterThan(0)
+    expect(ctx.contextMeta.builderVersion).toBe('2.5')
+    expect(ctx.genreRules.length).toBeGreaterThan(0)
+    expect(ctx.writingTemplates.length).toBeGreaterThan(0)
+    expect(ctx.experienceRules.length).toBeGreaterThan(0)
+    expect(ctx.retrievalMeta.resultCount).toBeGreaterThan(0)
+  })
+
+  it('creates experience evaluation, tension curve point, and creative analysis report', async () => {
+    const project = await buildProjectToOutline('v25-evaluation')
+    await generateReviewPolishAccept(project.id, 1)
+
+    const evaluation = await experienceEvaluationService.getByChapter(project.id, 1)
+    const tension = await tensionCurveService.listByProject(project.id)
+    const analysis = await creativeAnalysisService.generate(project.id)
+
+    expect(evaluation?.overallScore).toBeGreaterThan(0)
+    expect(evaluation?.coolPointScore).toBeGreaterThan(0)
+    expect(tension).toHaveLength(1)
+    expect(tension[0].overallTension).toBeGreaterThan(0)
+    expect(analysis.summary).toBeTruthy()
+    expect(Array.isArray(analysis.nextChapterSuggestions)).toBe(true)
   })
 })

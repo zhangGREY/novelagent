@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { api, apiFetch } from "@/lib/api"
 import { cleanOptionalText, cleanText, formatStage, isPlaceholderText } from "@/lib/display"
-import type { Project, Constraint, TemporalState, EventLogEntry, StateSnapshotEntry, LLMSettingsDto, MemoryPipelineResult } from "@/lib/types"
+import type { Project, Constraint, TemporalState, EventLogEntry, StateSnapshotEntry, LLMSettingsDto, MemoryPipelineResult, TensionCurvePoint } from "@/lib/types"
 
 const STATUS_LABELS: Record<string, string> = {
   INIT: "初始",
@@ -68,7 +68,7 @@ interface AiLog {
   createdAt: string
 }
 
-type TabId = "overview" | "logs" | "summaries" | "events" | "characterStates" | "foreshadowing" | "temporalState" | "eventTimeline" | "snapshots"
+type TabId = "overview" | "logs" | "summaries" | "events" | "characterStates" | "foreshadowing" | "temporalState" | "eventTimeline" | "snapshots" | "tension" | "creativeAnalysis"
 
 const WORKFLOW_STEPS = [
   { id: "model", label: "模型配置" },
@@ -122,6 +122,11 @@ export default function ProjectDetailPage() {
   const [v2EventType, setV2EventType] = useState("")
   const [v2Importance, setV2Importance] = useState(0)
   const [selectedSnapshot, setSelectedSnapshot] = useState<StateSnapshotEntry | null>(null)
+  const [tensionCurve, setTensionCurve] = useState<TensionCurvePoint[]>([])
+  const [tensionAnalysis, setTensionAnalysis] = useState<any>(null)
+  const [creativeAnalysis, setCreativeAnalysis] = useState<any>(null)
+  const [v25Loading, setV25Loading] = useState(false)
+  const [v25Error, setV25Error] = useState("")
 
   const refreshWorkspace = useCallback(async () => {
     if (!id) return
@@ -245,13 +250,41 @@ export default function ProjectDetailPage() {
     }
   }, [id])
 
+  const loadTension = useCallback(async () => {
+    setV25Loading(true)
+    setV25Error("")
+    try {
+      const [curve, analysis] = await Promise.all([api.getTensionCurve(id), api.getTensionAnalysis(id)])
+      setTensionCurve(curve || [])
+      setTensionAnalysis(analysis)
+    } catch (e: any) {
+      setV25Error(e.message || "加载张力曲线失败")
+    } finally {
+      setV25Loading(false)
+    }
+  }, [id])
+
+  const loadCreativeAnalysis = useCallback(async () => {
+    setV25Loading(true)
+    setV25Error("")
+    try {
+      setCreativeAnalysis(await api.getCreativeAnalysis(id))
+    } catch (e: any) {
+      setV25Error(e.message || "加载创作分析失败")
+    } finally {
+      setV25Loading(false)
+    }
+  }, [id])
+
   useEffect(() => {
     if (activeTab === "logs") loadLogs()
     else if (["summaries", "events", "characterStates", "foreshadowing"].includes(activeTab)) loadV15Data(activeTab)
     else if (activeTab === "temporalState") loadTemporalState()
     else if (activeTab === "eventTimeline") loadEventLogs()
     else if (activeTab === "snapshots") loadSnapshots()
-  }, [activeTab, loadLogs, loadV15Data, loadTemporalState, loadEventLogs, loadSnapshots])
+    else if (activeTab === "tension") loadTension()
+    else if (activeTab === "creativeAnalysis") loadCreativeAnalysis()
+  }, [activeTab, loadLogs, loadV15Data, loadTemporalState, loadEventLogs, loadSnapshots, loadTension, loadCreativeAnalysis])
 
   const truncate = (text: string | undefined, max: number) => {
     if (!text) return ""
@@ -338,6 +371,8 @@ export default function ProjectDetailPage() {
     { id: "temporalState", label: "时间态" },
     { id: "eventTimeline", label: "事件时间线" },
     { id: "snapshots", label: "快照" },
+    { id: "tension", label: "张力曲线" },
+    { id: "creativeAnalysis", label: "创作分析" },
   ]
 
   return (
@@ -894,6 +929,102 @@ export default function ProjectDetailPage() {
             </div>
           ) : (
             <div className="text-center py-8 text-slate-400">暂无快照数据。快照会在每5章自动创建，也可以手动创建。</div>
+          )}
+        </div>
+      )}
+
+      {activeTab === "tension" && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-lg font-semibold">张力曲线</h2>
+              <p className="text-sm text-slate-400">接受章节后自动生成，帮助判断冲突、爽点和钩子是否持续有效。</p>
+            </div>
+            <button onClick={loadTension} disabled={v25Loading} className="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 disabled:bg-slate-700 rounded-lg text-sm text-slate-200">刷新</button>
+          </div>
+          {v25Error && <div className="bg-red-900/20 border border-red-700/30 rounded-lg p-3 text-sm text-red-300">{v25Error}</div>}
+          {tensionAnalysis && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="bg-slate-800/50 rounded-lg p-4 border border-slate-700">
+                <div className="text-xs text-slate-400">平均张力</div>
+                <div className="text-2xl font-semibold text-indigo-300">{tensionAnalysis.averageTension || 0}</div>
+              </div>
+              <div className="bg-slate-800/50 rounded-lg p-4 border border-slate-700">
+                <div className="text-xs text-slate-400">趋势</div>
+                <div className="text-lg font-medium text-slate-200">{tensionAnalysis.trend || "flat"}</div>
+              </div>
+              <div className="bg-slate-800/50 rounded-lg p-4 border border-slate-700">
+                <div className="text-xs text-slate-400">建议</div>
+                <div className="text-sm text-slate-300">{(tensionAnalysis.suggestions || [])[0] || "暂无建议"}</div>
+              </div>
+            </div>
+          )}
+          {v25Loading ? (
+            <div className="bg-slate-800/40 rounded-lg p-6 border border-slate-700 text-sm text-slate-400">加载张力数据中...</div>
+          ) : tensionCurve.length === 0 ? (
+            <div className="bg-slate-800/40 rounded-lg p-6 border border-slate-700 text-sm text-slate-400">暂无张力曲线。接受章节后系统会生成张力点，也可以在章节页手动生成经验评分后再刷新。</div>
+          ) : (
+            <div className="space-y-3">
+              {tensionCurve.map((point) => (
+                <div key={point.id} className="bg-slate-800/50 rounded-lg p-4 border border-slate-700">
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="text-sm font-medium">第 {point.chapterNo} 章</div>
+                    <div className="text-sm text-indigo-300">总张力 {point.overallTension}</div>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                    {[
+                      ["冲突", point.conflictLevel],
+                      ["爽点", point.coolPointLevel],
+                      ["危机", point.crisisLevel],
+                      ["钩子", point.hookLevel],
+                    ].map(([label, value]) => (
+                      <div key={label as string}>
+                        <div className="flex justify-between text-slate-400 mb-1"><span>{label}</span><span>{value as number}</span></div>
+                        <div className="h-1.5 bg-slate-700 rounded-full overflow-hidden"><div className="h-full bg-indigo-500" style={{ width: Math.min(100, value as number) + "%" }} /></div>
+                      </div>
+                    ))}
+                  </div>
+                  {point.analysis && <p className="mt-3 text-xs text-slate-400">{point.analysis}</p>}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === "creativeAnalysis" && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold">创作分析</h2>
+              <p className="text-sm text-slate-400">基于经验评分和张力曲线生成后续创作建议。</p>
+            </div>
+            <button
+              onClick={async () => { setV25Loading(true); setV25Error(""); try { setCreativeAnalysis(await api.generateCreativeAnalysis(id)) } catch (e: any) { setV25Error(e.message || "生成创作分析失败") } finally { setV25Loading(false) } }}
+              disabled={v25Loading}
+              className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-700 rounded-lg text-sm text-white"
+            >
+              {v25Loading ? "生成中..." : "生成分析"}
+            </button>
+          </div>
+          {v25Error && <div className="bg-red-900/20 border border-red-700/30 rounded-lg p-3 text-sm text-red-300">{v25Error}</div>}
+          {!creativeAnalysis ? (
+            <div className="bg-slate-800/40 rounded-lg p-6 border border-slate-700 text-sm text-slate-400">暂无创作分析。接受至少一章后生成，会得到优势、风险和后续章节建议。</div>
+          ) : (
+            <div className="space-y-4">
+              <div className="bg-slate-800/50 rounded-lg p-4 border border-slate-700">
+                <h3 className="text-sm font-medium text-indigo-300 mb-2">整体判断</h3>
+                <p className="text-sm text-slate-300">{creativeAnalysis.summary || "暂无摘要"}</p>
+              </div>
+              {["strengths", "risks", "nextChapterSuggestions"].map((key) => (
+                <div key={key} className="bg-slate-800/50 rounded-lg p-4 border border-slate-700">
+                  <h3 className="text-sm font-medium text-slate-200 mb-2">{key === "strengths" ? "优势" : key === "risks" ? "风险" : "后续建议"}</h3>
+                  <ul className="list-disc list-inside text-sm text-slate-400 space-y-1">
+                    {(creativeAnalysis[key] || []).map((item: string, index: number) => <li key={index}>{item}</li>)}
+                  </ul>
+                </div>
+              ))}
+            </div>
           )}
         </div>
       )}

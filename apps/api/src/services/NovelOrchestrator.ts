@@ -23,6 +23,7 @@ import { parseAndFixJson } from '../utils/jsonParser'
 import { aiLogRepository } from '../repositories/AiGenerationLogRepository'
 import { memoryPipelineService } from './MemoryPipelineService'
 import { chapterVersionService } from './ChapterVersionService'
+import { experienceEvaluationService, tensionCurveService } from './V25KnowledgeServices'
 
 export class NovelOrchestrator {
   async generateConcepts(projectId: string) {
@@ -107,6 +108,17 @@ export class NovelOrchestrator {
        )
      }
      logger.info('Memory pipeline result for chapter ' + chapterNo + ': ' + JSON.stringify(pipelineResult))
+     try {
+       await experienceEvaluationService.evaluateChapter({ projectId, chapterNo })
+     } catch (e) {
+       logger.warn('Experience evaluation failed for chapter ' + chapterNo + ': ' + String(e))
+     }
+     try {
+       const tensionPoint = await tensionCurveService.createOrUpdatePoint({ projectId, chapterNo })
+       pipelineResult.tensionCurvePointId = tensionPoint.id
+     } catch (e) {
+       logger.warn('Tension curve update failed for chapter ' + chapterNo + ': ' + String(e))
+     }
      await projectRepository.updateStatus(projectId, 'READY_FOR_NEXT_CHAPTER', 'READY_FOR_NEXT_CHAPTER')
      await projectRepository.update(projectId, { lastAcceptedChapterNo: chapterNo })
    } catch (e) {
@@ -129,12 +141,19 @@ export class NovelOrchestrator {
       let ctx: any
       let promptTemplate = 'continuation_chapter'
       try {
-        ctx = await contextBuilder.buildChapterContextV2({ projectId, chapterNo: nextChapterNo })
+        ctx = await contextBuilder.buildChapterContextV25({ projectId, chapterNo: nextChapterNo })
         promptTemplate = 'continuation_chapter_v2'
-        logger.info('Using ContextBuilder V2 for chapter ' + nextChapterNo)
+        logger.info('Using ContextBuilder V2.5 for chapter ' + nextChapterNo)
       } catch (e) {
-        logger.warn('ContextBuilder V2 failed, falling back to V1.5: ' + String(e))
-        ctx = await contextBuilder.buildContinuationChapterContext(projectId, nextChapterNo)
+        logger.warn('ContextBuilder V2.5 failed, trying V2: ' + String(e))
+        try {
+          ctx = await contextBuilder.buildChapterContextV2({ projectId, chapterNo: nextChapterNo })
+          promptTemplate = 'continuation_chapter_v2'
+          logger.info('Using ContextBuilder V2 for chapter ' + nextChapterNo)
+        } catch (e2) {
+          logger.warn('ContextBuilder V2 failed, falling back to V1.5: ' + String(e2))
+          ctx = await contextBuilder.buildContinuationChapterContext(projectId, nextChapterNo)
+        }
       }
       const isV2 = promptTemplate === 'continuation_chapter_v2'
       const promptVars: any = isV2 ? {
@@ -150,6 +169,15 @@ export class NovelOrchestrator {
         currentOutline: JSON.stringify(ctx.currentOutline),
         constraints: (ctx.constraints || []).map((c: any) => c.content).join('\n') || '',
         chapterNo: String(nextChapterNo),
+        knowledgeContext: JSON.stringify({
+          knowledgeEntries: ctx.knowledgeEntries || [],
+          genreRules: ctx.genreRules || [],
+          writingTemplates: ctx.writingTemplates || [],
+          styleCorpus: ctx.styleCorpus || [],
+          experienceRules: ctx.experienceRules || [],
+          tensionAnalysis: ctx.tensionAnalysis,
+          retrievalMeta: ctx.retrievalMeta,
+        }),
       } : {
         project: ctx.project.genre + '/' + ctx.project.style,
         selectedConcept: JSON.stringify(ctx.selectedConcept),
@@ -183,7 +211,7 @@ export class NovelOrchestrator {
         content: chapter.content,
         changeReason: 'Continuation chapter generated',
       })
-      await aiLogRepository.create({ projectId, stage: isV2 ? 'continuation_chapter_v2' : 'continuation_chapter', prompt, rawResponse: result.rawText, parsedResult: JSON.stringify(data), success: true, modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
+      await aiLogRepository.create({ projectId, stage: isV2 && ctx.contextMeta?.builderVersion === '2.5' ? 'continuation_chapter_v25' : isV2 ? 'continuation_chapter_v2' : 'continuation_chapter', prompt, rawResponse: result.rawText, parsedResult: JSON.stringify(data), success: true, modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
       await projectRepository.updateStatus(projectId, 'CHAPTER_GENERATED', 'CHAPTER_GENERATED')
       await projectRepository.update(projectId, { lastGeneratedChapterNo: nextChapterNo })
       if (options.autoReviewAndPolish) {
