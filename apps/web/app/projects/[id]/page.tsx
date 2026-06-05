@@ -483,6 +483,9 @@ export default function ProjectDetailPage() {
               <h2 className="text-lg font-semibold text-indigo-300">章节创作</h2>
               {currentChapter && <button onClick={() => router.push("/projects/" + id + "/chapters/" + latestChapterNo)} className="text-sm text-indigo-300 hover:text-indigo-200">查看章节详情</button>}
             </div>
+            <div className="rounded-lg border border-emerald-700/30 bg-emerald-950/20 p-3 text-sm text-slate-300">
+              章节记忆数据会在“接受”章节后自动生成：章节摘要、故事事件、人物状态、伏笔、时间态和事件时间线都会由后处理流水线写入。在完成“生成章节 → 自检 → 润色 → 接受”之前，这些页签为空是正常的。
+            </div>
             {currentChapter ? (
               <div className="rounded-lg bg-slate-700/40 p-3">
                 <div className="text-sm font-medium">第 {currentChapter.chapterNo} 章：{currentChapter.title}</div>
@@ -606,7 +609,11 @@ export default function ProjectDetailPage() {
           </div>
           {v15Loading && <div className="flex items-center justify-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-500"></div></div>}
           {v15Error && <div className="bg-red-900/20 border border-red-700/30 rounded-lg p-3"><p className="text-red-400 text-sm">{v15Error}</p></div>}
-          {!v15Loading && !v15Error && summaries.length === 0 && <div className="text-center py-12 text-slate-400">暂无章节摘要（接受章节后自动生成）</div>}
+          {!v15Loading && !v15Error && summaries.length === 0 && (
+            <div className="text-center py-12 text-slate-400">
+              暂无章节摘要。完成“生成章节 → 自检 → 润色 → 接受”后，系统会从最终正文中自动提取摘要。
+            </div>
+          )}
           {!v15Loading && summaries.length > 0 && (
             <div className="space-y-3">
               {summaries.map((s: any) => (
@@ -638,7 +645,11 @@ export default function ProjectDetailPage() {
           </div>
           {v15Loading && <div className="flex items-center justify-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-500"></div></div>}
           {v15Error && <div className="bg-red-900/20 border border-red-700/30 rounded-lg p-3"><p className="text-red-400 text-sm">{v15Error}</p></div>}
-          {!v15Loading && !v15Error && events.length === 0 && <div className="text-center py-12 text-slate-400">暂无故事事件</div>}
+          {!v15Loading && !v15Error && events.length === 0 && (
+            <div className="text-center py-12 text-slate-400">
+              暂无故事事件。接受章节后，系统会抽取战斗、发现、转折、关系变化等事件。
+            </div>
+          )}
           {!v15Loading && events.length > 0 && (
             <div className="space-y-2">
               {events.map((e: any) => (
@@ -665,7 +676,11 @@ export default function ProjectDetailPage() {
           </div>
           {v15Loading && <div className="flex items-center justify-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-500"></div></div>}
           {v15Error && <div className="bg-red-900/20 border border-red-700/30 rounded-lg p-3"><p className="text-red-400 text-sm">{v15Error}</p></div>}
-          {!v15Loading && !v15Error && characterStates.length === 0 && <div className="text-center py-12 text-slate-400">暂无人物状态</div>}
+          {!v15Loading && !v15Error && characterStates.length === 0 && (
+            <div className="text-center py-12 text-slate-400">
+              暂无人物状态。接受章节后，系统会根据最终正文更新角色位置、目标、关系、情绪和能力状态。
+            </div>
+          )}
           {!v15Loading && characterStates.length > 0 && (
             <div className="space-y-3">
               {characterStates.map((cs: any) => (
@@ -702,7 +717,11 @@ export default function ProjectDetailPage() {
           </div>
           {v15Loading && <div className="flex items-center justify-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-500"></div></div>}
           {v15Error && <div className="bg-red-900/20 border border-red-700/30 rounded-lg p-3"><p className="text-red-400 text-sm">{v15Error}</p></div>}
-          {!v15Loading && !v15Error && foreshadowingItems.length === 0 && <div className="text-center py-12 text-slate-400">暂无伏笔</div>}
+          {!v15Loading && !v15Error && foreshadowingItems.length === 0 && (
+            <div className="text-center py-12 text-slate-400">
+              暂无伏笔。接受章节后，系统会识别新增伏笔和已回收伏笔，供后续章节续写时使用。
+            </div>
+          )}
           {!v15Loading && foreshadowingItems.length > 0 && (
             <div className="space-y-2">
               {foreshadowingItems.map((f: any) => (
