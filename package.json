@@ -7,6 +7,7 @@
     "dev:api": "pnpm --filter @novel-agent/api dev",
     "build:web": "pnpm --filter @novel-agent/web build",
     "build:api": "pnpm --filter @novel-agent/api build",
+    "test": "pnpm --filter @novel-agent/api test",
     "db:migrate": "pnpm --filter @novel-agent/api prisma:migrate",
     "db:seed": "pnpm --filter @novel-agent/api prisma:seed",
     "db:studio": "pnpm --filter @novel-agent/api prisma:studio"
