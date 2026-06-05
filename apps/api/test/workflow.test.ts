@@ -315,4 +315,15 @@ describe('NovelAgent V2.5 knowledge and experience layer', () => {
     expect(analysis.summary).toBeTruthy()
     expect(Array.isArray(analysis.nextChapterSuggestions)).toBe(true)
   })
+
+  it('uses V2.5 knowledge context for review and polish prompts', async () => {
+    const project = await buildProjectToOutline('v25-review-polish')
+    await generateReviewPolishAccept(project.id, 1)
+
+    const logs = await prisma.aiGenerationLog.findMany({ where: { projectId: project.id } })
+    const stages = logs.map(log => log.stage)
+
+    expect(stages).toContain('review_v25')
+    expect(stages).toContain('polish_v25')
+  })
 })

@@ -113,6 +113,7 @@ function mockResponse(stage: string, prompt: string) {
         wordCount: 2600,
       }
     case 'review':
+    case 'review_v25':
       return {
         overallScore: 86,
         checks: {
@@ -128,13 +129,18 @@ function mockResponse(stage: string, prompt: string) {
         problems: ['转折略快', '中段冲突可更强'],
         suggestions: ['增加铺垫', '提高失败代价'],
         rewriteFocus: ['强化反击', '保留伏笔'],
+        matchedRules: stage === 'review_v25' ? ['冲突递进', '结尾钩子'] : [],
+        v25Notes: stage === 'review_v25' ? '已参考 V2.5 知识经验上下文完成自检。' : undefined,
       }
     case 'polish':
+    case 'polish_v25':
       return {
         chapterNo,
         title: `第${chapterNo}章 丹道试炼${chapterNo}`,
         polishedContent: `第${chapterNo}章优化正文。林焱没有立刻反击，而是先观察丹宗试炼场的灵火流向。他借龙魂推演出对手陷阱的破绽，在众人质疑中炼成新丹。苏瑶意识到异火波动并非偶然，中域龙城的旧线索再次浮现。章节结尾，龙魂提醒他：“第${chapterNo + 1}章，真正的敌人会露面。”`,
         improvements: ['补充观察细节', '强化冲突代价', '保留龙城伏笔'],
+        usedRules: stage === 'polish_v25' ? ['冲突递进', '卖点前置'] : [],
+        usedTemplates: stage === 'polish_v25' ? ['打脸反击模板'] : [],
         wordCount: 2700,
       }
     case 'chapter_summary':

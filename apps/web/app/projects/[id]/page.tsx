@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { api, apiFetch } from "@/lib/api"
 import { cleanOptionalText, cleanText, formatStage, isPlaceholderText } from "@/lib/display"
-import type { Project, Constraint, TemporalState, EventLogEntry, StateSnapshotEntry, LLMSettingsDto, MemoryPipelineResult, TensionCurvePoint } from "@/lib/types"
+import type { Project, Constraint, TemporalState, EventLogEntry, StateSnapshotEntry, ChapterVersionEntry, LLMSettingsDto, MemoryPipelineResult, TensionCurvePoint } from "@/lib/types"
 
 const STATUS_LABELS: Record<string, string> = {
   INIT: "初始",
@@ -24,7 +24,6 @@ const STATUS_LABELS: Record<string, string> = {
   CHAPTER_POLISHING: "润色中",
   CHAPTER_POLISHED: "润色完成",
   CHAPTER_POST_PROCESSING: "后处理中",
-  CHAPTER_POST_PROCESSED: "后处理完成",
   CHAPTER_POST_PROCESSING_FAILED: "后处理失败",
   BATCH_GENERATING: "批量生成中",
   READY_FOR_NEXT_CHAPTER: "准备下一章",
@@ -38,13 +37,18 @@ const STAGE_LABELS: Record<string, string> = {
   outline: "大纲",
   chapter: "章节",
   review: "自检",
+  review_v25: "自检 V2.5",
   polish: "润色",
+  polish_v25: "润色 V2.5",
   continuation_chapter: "续章",
   chapter_summary: "摘要",
   story_event: "事件",
   character_state: "人物状态",
   foreshadowing: "伏笔",
   continuation_chapter_v2: "续章 V2",
+  continuation_chapter_v25: "续章 V2.5",
+  EXPERIENCE_EVALUATE: "经验评分",
+  CREATIVE_ANALYSIS_GENERATE: "创作分析",
   temporal_state_update: "时间态更新",
   event_log: "事件日志",
   snapshot: "快照",
@@ -68,7 +72,7 @@ interface AiLog {
   createdAt: string
 }
 
-type TabId = "overview" | "logs" | "summaries" | "events" | "characterStates" | "foreshadowing" | "temporalState" | "eventTimeline" | "snapshots" | "tension" | "creativeAnalysis"
+type TabId = "overview" | "logs" | "summaries" | "events" | "characterStates" | "foreshadowing" | "temporalState" | "eventTimeline" | "liveStateCache" | "snapshots" | "chapterVersions" | "tension" | "creativeAnalysis"
 
 const WORKFLOW_STEPS = [
   { id: "model", label: "模型配置" },
@@ -119,6 +123,8 @@ export default function ProjectDetailPage() {
   const [temporalState, setTemporalState] = useState<TemporalState | null>(null)
   const [eventLogs, setEventLogs] = useState<EventLogEntry[]>([])
   const [snapshots, setSnapshots] = useState<StateSnapshotEntry[]>([])
+  const [liveStateCache, setLiveStateCache] = useState<any>(null)
+  const [chapterVersions, setChapterVersions] = useState<ChapterVersionEntry[]>([])
   const [v2EventType, setV2EventType] = useState("")
   const [v2Importance, setV2Importance] = useState(0)
   const [selectedSnapshot, setSelectedSnapshot] = useState<StateSnapshotEntry | null>(null)
@@ -250,6 +256,31 @@ export default function ProjectDetailPage() {
     }
   }, [id])
 
+  const loadLiveStateCache = useCallback(async () => {
+    try {
+      setLiveStateCache(await api.getLiveStateCache(id))
+    } catch (e: any) {
+      console.error("Failed to load live state cache:", e)
+    }
+  }, [id])
+
+  const refreshLiveStateCache = useCallback(async () => {
+    try {
+      setLiveStateCache(await api.refreshLiveStateCache(id))
+    } catch (e: any) {
+      setLoadError(e.message || "刷新实时状态缓存失败")
+    }
+  }, [id])
+
+  const loadChapterVersions = useCallback(async () => {
+    try {
+      const versionGroups = await Promise.all((chapters || []).map((chapter: any) => api.getChapterVersions(id, chapter.chapterNo)))
+      setChapterVersions(versionGroups.flat())
+    } catch (e: any) {
+      console.error("Failed to load chapter versions:", e)
+    }
+  }, [id, chapters])
+
   const loadTension = useCallback(async () => {
     setV25Loading(true)
     setV25Error("")
@@ -281,10 +312,12 @@ export default function ProjectDetailPage() {
     else if (["summaries", "events", "characterStates", "foreshadowing"].includes(activeTab)) loadV15Data(activeTab)
     else if (activeTab === "temporalState") loadTemporalState()
     else if (activeTab === "eventTimeline") loadEventLogs()
+    else if (activeTab === "liveStateCache") loadLiveStateCache()
     else if (activeTab === "snapshots") loadSnapshots()
+    else if (activeTab === "chapterVersions") loadChapterVersions()
     else if (activeTab === "tension") loadTension()
     else if (activeTab === "creativeAnalysis") loadCreativeAnalysis()
-  }, [activeTab, loadLogs, loadV15Data, loadTemporalState, loadEventLogs, loadSnapshots, loadTension, loadCreativeAnalysis])
+  }, [activeTab, loadLogs, loadV15Data, loadTemporalState, loadEventLogs, loadLiveStateCache, loadSnapshots, loadChapterVersions, loadTension, loadCreativeAnalysis])
 
   const truncate = (text: string | undefined, max: number) => {
     if (!text) return ""
@@ -370,7 +403,9 @@ export default function ProjectDetailPage() {
     { id: "foreshadowing", label: "伏笔管理" },
     { id: "temporalState", label: "时间态" },
     { id: "eventTimeline", label: "事件时间线" },
+    { id: "liveStateCache", label: "实时缓存" },
     { id: "snapshots", label: "快照" },
+    { id: "chapterVersions", label: "版本" },
     { id: "tension", label: "张力曲线" },
     { id: "creativeAnalysis", label: "创作分析" },
   ]
@@ -929,6 +964,78 @@ export default function ProjectDetailPage() {
             </div>
           ) : (
             <div className="text-center py-8 text-slate-400">暂无快照数据。快照会在每5章自动创建，也可以手动创建。</div>
+          )}
+        </div>
+      )}
+
+      {activeTab === "liveStateCache" && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold">实时状态缓存</h2>
+              <p className="text-sm text-slate-400">用于章节生成前快速读取当前人物、地点、冲突、伏笔和最近事件。</p>
+            </div>
+            <div className="flex gap-2">
+              <button onClick={loadLiveStateCache} className="px-3 py-1 bg-slate-700 text-slate-300 rounded text-sm hover:bg-slate-600">刷新</button>
+              <button onClick={refreshLiveStateCache} className="px-3 py-1 bg-indigo-600 text-white rounded text-sm hover:bg-indigo-500">重建缓存</button>
+            </div>
+          </div>
+          {!liveStateCache ? (
+            <div className="bg-slate-800/40 rounded-lg p-6 border border-slate-700 text-sm text-slate-400">暂无实时缓存。接受章节后会自动更新，也可以点击“重建缓存”。</div>
+          ) : (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {[
+                  ["人物", liveStateCache.cacheData?.activeCharacters?.length || 0],
+                  ["地点", liveStateCache.cacheData?.activeLocations?.length || 0],
+                  ["冲突", liveStateCache.cacheData?.activeConflicts?.length || 0],
+                  ["伏笔", liveStateCache.cacheData?.activeForeshadowing?.length || 0],
+                ].map(([label, value]) => (
+                  <div key={label as string} className="bg-slate-800/50 rounded-lg p-4 border border-slate-700">
+                    <div className="text-xs text-slate-400">{label}</div>
+                    <div className="text-xl font-semibold text-slate-100">{value as number}</div>
+                  </div>
+                ))}
+              </div>
+              <div className="bg-slate-800/50 rounded-lg p-4 border border-slate-700">
+                <div className="flex items-center justify-between mb-2">
+                  <h3 className="text-sm font-medium text-slate-200">缓存内容</h3>
+                  <span className="text-xs text-slate-500">v{liveStateCache.version || 1}</span>
+                </div>
+                <pre className="text-xs text-slate-300 whitespace-pre-wrap bg-slate-900/50 p-3 rounded max-h-96 overflow-auto">{JSON.stringify(liveStateCache.cacheData || {}, null, 2)}</pre>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === "chapterVersions" && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-lg font-semibold">章节版本</h2>
+              <p className="text-sm text-slate-400">集中查看项目内生成、润色、接受和恢复版本。恢复操作在章节详情页执行。</p>
+            </div>
+            <button onClick={loadChapterVersions} className="px-3 py-1 bg-slate-700 text-slate-300 rounded text-sm hover:bg-slate-600">刷新</button>
+          </div>
+          {chapterVersions.length === 0 ? (
+            <div className="bg-slate-800/40 rounded-lg p-6 border border-slate-700 text-sm text-slate-400">暂无章节版本。生成、润色、接受章节后会自动创建版本记录。</div>
+          ) : (
+            <div className="space-y-2">
+              {chapterVersions.map((version) => (
+                <div key={version.id} className="bg-slate-800/50 rounded-lg p-3 border border-slate-700 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded bg-indigo-900/50 text-indigo-300 text-xs">第 {version.chapterNo} 章</span>
+                      <span className="px-2 py-0.5 rounded bg-slate-700 text-slate-300 text-xs">v{version.versionNo}</span>
+                      <span className="text-sm text-slate-200">{version.versionType}</span>
+                    </div>
+                    <div className="text-xs text-slate-500 mt-1">{version.changeReason || "无说明"} | {new Date(version.createdAt).toLocaleString()}</div>
+                  </div>
+                  <button onClick={() => router.push("/projects/" + id + "/chapters/" + version.chapterNo)} className="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded text-xs text-slate-200">打开章节</button>
+                </div>
+              ))}
+            </div>
           )}
         </div>
       )}

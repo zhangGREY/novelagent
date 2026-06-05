@@ -39,6 +39,10 @@ export async function v25Routes(server: FastifyInstance) {
     const { id } = request.params as { id: string }
     return { success: true, data: await genreRuleService.update(id, request.body || {}) }
   })
+  server.delete('/genre-rules/:id', async (request) => {
+    const { id } = request.params as { id: string }
+    return { success: true, data: await genreRuleService.update(id, { isActive: false }) }
+  })
   server.post('/genre-rules/seed', async () => ({ success: true, data: await genreRuleService.seedDefaultRules() }))
 
   server.get('/writing-templates', async (request) => ({ success: true, data: await writingTemplateService.list(query(request)) }))
@@ -46,6 +50,10 @@ export async function v25Routes(server: FastifyInstance) {
   server.patch('/writing-templates/:id', async (request) => {
     const { id } = request.params as { id: string }
     return { success: true, data: await writingTemplateService.update(id, request.body || {}) }
+  })
+  server.delete('/writing-templates/:id', async (request) => {
+    const { id } = request.params as { id: string }
+    return { success: true, data: await writingTemplateService.update(id, { isActive: false }) }
   })
   server.post('/writing-templates/seed', async () => ({ success: true, data: await writingTemplateService.seedDefaultTemplates() }))
 
@@ -55,12 +63,20 @@ export async function v25Routes(server: FastifyInstance) {
     const { id } = request.params as { id: string }
     return { success: true, data: await styleCorpusService.update(id, request.body || {}) }
   })
+  server.delete('/style-corpus/:id', async (request) => {
+    const { id } = request.params as { id: string }
+    return { success: true, data: await styleCorpusService.update(id, { isActive: false }) }
+  })
 
   server.get('/experience-rules', async (request) => ({ success: true, data: await experienceRuleService.list(query(request)) }))
   server.post('/experience-rules', async (request) => ({ success: true, data: await experienceRuleService.create(request.body || {}) }))
   server.patch('/experience-rules/:id', async (request) => {
     const { id } = request.params as { id: string }
     return { success: true, data: await experienceRuleService.update(id, request.body || {}) }
+  })
+  server.delete('/experience-rules/:id', async (request) => {
+    const { id } = request.params as { id: string }
+    return { success: true, data: await experienceRuleService.update(id, { isActive: false }) }
   })
   server.post('/experience-rules/seed', async () => ({ success: true, data: await experienceRuleService.seedDefaultRules() }))
 

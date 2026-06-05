@@ -9,39 +9,68 @@ import { parseAndFixJson } from '../utils/jsonParser'
 import { logger } from '../utils/logger'
 import { AppError, ErrorCode } from '../utils/errors'
 
-const JSON_FIELDS = ['problems','suggestions','rewriteFocus']
+const JSON_FIELDS = ['problems', 'suggestions', 'rewriteFocus']
+
+function buildKnowledgeContext(ctx: any) {
+  return JSON.stringify({
+    knowledgeEntries: ctx.knowledgeEntries || [],
+    genreRules: ctx.genreRules || [],
+    writingTemplates: ctx.writingTemplates || [],
+    styleCorpus: ctx.styleCorpus || [],
+    experienceRules: ctx.experienceRules || [],
+    tensionAnalysis: ctx.tensionAnalysis,
+    retrievalMeta: ctx.retrievalMeta,
+  })
+}
 
 export class ReviewGenerator {
   async generate(projectId: string, chapterNo: number) {
     await projectRepository.updateStatus(projectId, 'CHAPTER_REVIEWING', 'CHAPTER_REVIEWING')
     try {
-      const ctx = await contextBuilder.buildReviewContext(projectId, chapterNo)
-      const prompt = promptService.render('review', {
+      let ctx: any
+      let stage = 'review'
+      let template = 'review'
+      try {
+        ctx = await contextBuilder.buildReviewContextV25(projectId, chapterNo)
+        stage = 'review_v25'
+        template = 'review_v25'
+      } catch (e) {
+        logger.warn('ContextBuilder V2.5 review failed, falling back to base review context: ' + String(e))
+        ctx = await contextBuilder.buildReviewContext(projectId, chapterNo)
+      }
+      const prompt = promptService.render(template, {
         chapterContent: ctx.chapterContent,
         currentOutline: JSON.stringify(ctx.currentOutline),
         worldSetting: JSON.stringify(ctx.worldSetting),
         characters: JSON.stringify(ctx.characters),
-        constraints: ctx.constraints.map((c: any) => c.content).join('；') || '无',
+        constraints: ctx.constraints.map((c: any) => c.content).join('\n') || '无',
+        knowledgeContext: buildKnowledgeContext(ctx),
       })
-      const result = await llmClient.generate({ stage: 'review', prompt })
+      const result = await llmClient.generate({ stage, prompt })
       const parsed = parseAndFixJson(result.rawText)
       if (!parsed.success) {
-        await aiLogRepository.create({ projectId, stage: 'review', prompt, rawResponse: result.rawText, success: false, errorMessage: 'JSON parse failed', modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
+        await aiLogRepository.create({ projectId, stage, prompt, rawResponse: result.rawText, success: false, errorMessage: 'JSON parse failed', modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
         await projectRepository.updateStatus(projectId, 'FAILED')
         throw new AppError(ErrorCode.LLM_JSON_PARSE_FAILED, 'AI 输出解析失败')
       }
       const data = parsed.parsed as any
       const chapter = await chapterRepository.findByProjectAndNo(projectId, chapterNo)
       if (chapter) {
-        // Flatten checks into individual fields, stringify JSON fields
         const dbData: any = {
-          projectId, chapterId: chapter.id, overallScore: data.overallScore, rawResponse: result.rawText,
+          projectId,
+          chapterId: chapter.id,
+          overallScore: data.overallScore,
+          rawResponse: result.rawText,
         }
-        // Map checks to individual columns
-        const checkMap: Record<string,string> = {
-          characterConsistency: 'characterConsistency', worldConsistency: 'worldConsistency',
-          plotLogic: 'plotLogic', rhythm: 'rhythm', conflictStrength: 'conflictStrength',
-          sellingPointScore: 'sellingPointScore', foreshadowing: 'foreshadowing', endingHook: 'endingHook',
+        const checkMap: Record<string, string> = {
+          characterConsistency: 'characterConsistency',
+          worldConsistency: 'worldConsistency',
+          plotLogic: 'plotLogic',
+          rhythm: 'rhythm',
+          conflictStrength: 'conflictStrength',
+          sellingPointScore: 'sellingPointScore',
+          foreshadowing: 'foreshadowing',
+          endingHook: 'endingHook',
         }
         if (data.checks) {
           for (const [key, col] of Object.entries(checkMap)) {
@@ -54,10 +83,13 @@ export class ReviewGenerator {
         await reviewRepository.create(dbData)
         await chapterRepository.update(projectId, chapterNo, { status: 'CHAPTER_REVIEWED' })
       }
-      await aiLogRepository.create({ projectId, stage: 'review', prompt, rawResponse: result.rawText, parsedResult: JSON.stringify(data), success: true, modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
+      await aiLogRepository.create({ projectId, stage, prompt, rawResponse: result.rawText, parsedResult: JSON.stringify(data), success: true, modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
       await projectRepository.updateStatus(projectId, 'CHAPTER_REVIEWED', 'CHAPTER_REVIEWED')
     } catch (e) {
-      if (!(e instanceof AppError)) { await projectRepository.updateStatus(projectId, 'FAILED'); logger.error('Review generation failed', { error: String(e) }) }
+      if (!(e instanceof AppError)) {
+        await projectRepository.updateStatus(projectId, 'FAILED')
+        logger.error('Review generation failed', { error: String(e) })
+      }
       throw e
     }
   }

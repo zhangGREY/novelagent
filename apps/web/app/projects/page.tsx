@@ -23,7 +23,6 @@ const STATUS_LABELS: Record<string, string> = {
   CHAPTER_POLISHING: "润色中",
   CHAPTER_POLISHED: "润色完成",
   CHAPTER_POST_PROCESSING: "后处理中",
-  CHAPTER_POST_PROCESSED: "后处理完成",
   CHAPTER_POST_PROCESSING_FAILED: "后处理失败",
   BATCH_GENERATING: "批量生成中",
   READY_FOR_NEXT_CHAPTER: "准备下一章",

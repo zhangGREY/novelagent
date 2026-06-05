@@ -1,4 +1,4 @@
-import type { Project, Constraint, ChapterSummary, StoryEvent, CharacterState, ForeshadowingItem, TemporalState, EventLogEntry, StateSnapshotEntry, ChapterVersionEntry, MemoryPipelineResult, LLMSettingsDto, LLMSettingsTestResult, UpdateLLMSettingsInput, ExperienceEvaluation, TensionCurvePoint } from "./types"
+﻿import type { Project, Constraint, ChapterSummary, StoryEvent, CharacterState, ForeshadowingItem, TemporalState, EventLogEntry, StateSnapshotEntry, ChapterVersionEntry, MemoryPipelineResult, LLMSettingsDto, LLMSettingsTestResult, UpdateLLMSettingsInput, ExperienceEvaluation, TensionCurvePoint } from "./types"
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api'
 
@@ -91,6 +91,7 @@ export const api = {
   },
   createKnowledge: (input: any) => apiFetch<any>('/knowledge', { method: 'POST', body: JSON.stringify(input) }),
   updateKnowledge: (id: string, input: any) => apiFetch<any>('/knowledge/' + id, { method: 'PATCH', body: JSON.stringify(input) }),
+  deleteKnowledge: (id: string) => apiFetch<any>('/knowledge/' + id, { method: 'DELETE' }),
   getGenreRules: (filters?: any) => {
     const params = new URLSearchParams()
     if (filters?.genre) params.set('genre', filters.genre)
@@ -98,6 +99,9 @@ export const api = {
     const qs = params.toString()
     return apiFetch<any[]>('/genre-rules' + (qs ? '?' + qs : ''))
   },
+  createGenreRule: (input: any) => apiFetch<any>('/genre-rules', { method: 'POST', body: JSON.stringify(input) }),
+  updateGenreRule: (id: string, input: any) => apiFetch<any>('/genre-rules/' + id, { method: 'PATCH', body: JSON.stringify(input) }),
+  deleteGenreRule: (id: string) => apiFetch<any>('/genre-rules/' + id, { method: 'DELETE' }),
   getWritingTemplates: (filters?: any) => {
     const params = new URLSearchParams()
     if (filters?.genre) params.set('genre', filters.genre)
@@ -105,6 +109,9 @@ export const api = {
     const qs = params.toString()
     return apiFetch<any[]>('/writing-templates' + (qs ? '?' + qs : ''))
   },
+  createWritingTemplate: (input: any) => apiFetch<any>('/writing-templates', { method: 'POST', body: JSON.stringify(input) }),
+  updateWritingTemplate: (id: string, input: any) => apiFetch<any>('/writing-templates/' + id, { method: 'PATCH', body: JSON.stringify(input) }),
+  deleteWritingTemplate: (id: string) => apiFetch<any>('/writing-templates/' + id, { method: 'DELETE' }),
   getStyleCorpus: (filters?: any) => {
     const params = new URLSearchParams()
     if (filters?.genre) params.set('genre', filters.genre)
@@ -112,6 +119,9 @@ export const api = {
     const qs = params.toString()
     return apiFetch<any[]>('/style-corpus' + (qs ? '?' + qs : ''))
   },
+  createStyleCorpus: (input: any) => apiFetch<any>('/style-corpus', { method: 'POST', body: JSON.stringify(input) }),
+  updateStyleCorpus: (id: string, input: any) => apiFetch<any>('/style-corpus/' + id, { method: 'PATCH', body: JSON.stringify(input) }),
+  deleteStyleCorpus: (id: string) => apiFetch<any>('/style-corpus/' + id, { method: 'DELETE' }),
   getExperienceRules: (filters?: any) => {
     const params = new URLSearchParams()
     if (filters?.genre) params.set('genre', filters.genre)
@@ -119,6 +129,9 @@ export const api = {
     const qs = params.toString()
     return apiFetch<any[]>('/experience-rules' + (qs ? '?' + qs : ''))
   },
+  createExperienceRule: (input: any) => apiFetch<any>('/experience-rules', { method: 'POST', body: JSON.stringify(input) }),
+  updateExperienceRule: (id: string, input: any) => apiFetch<any>('/experience-rules/' + id, { method: 'PATCH', body: JSON.stringify(input) }),
+  deleteExperienceRule: (id: string) => apiFetch<any>('/experience-rules/' + id, { method: 'DELETE' }),
   evaluateChapterExperience: (id: string, chapterNo: number) =>
     apiFetch<ExperienceEvaluation>('/projects/' + id + '/chapters/' + chapterNo + '/experience-evaluate', { method: 'POST' }),
   getChapterExperienceEvaluation: (id: string, chapterNo: number) =>

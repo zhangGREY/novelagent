@@ -66,6 +66,35 @@ export class ContextBuilder {
     return { project, chapterContent: chapter?.content || '', currentOutline: outline, worldSetting: project.worldSetting, characters: project.characters, constraints: project.constraints }
   }
 
+  async buildReviewContextV25(projectId: string, chapterNo: number) {
+    const baseContext = await this.buildReviewContext(projectId, chapterNo)
+    const [retrieval, tensionAnalysis] = await Promise.all([
+      retrievalService.retrieveForReview({ projectId, chapterNo }),
+      tensionCurveService.analyzeRecentTension({ projectId, chapterNo: chapterNo - 1, windowSize: 5 }),
+    ])
+    return {
+      ...baseContext,
+      knowledgeEntries: retrieval.knowledgeEntries,
+      genreRules: retrieval.genreRules,
+      writingTemplates: retrieval.writingTemplates,
+      styleCorpus: retrieval.styleCorpus,
+      experienceRules: retrieval.experienceRules,
+      recentTensionPoints: retrieval.recentTensionPoints,
+      tensionAnalysis,
+      retrievalMeta: retrieval.retrievalMeta,
+      contextMeta: {
+        builderVersion: '2.5' as const,
+        chapterNo,
+        knowledgeCount: retrieval.knowledgeEntries.length,
+        genreRuleCount: retrieval.genreRules.length,
+        templateCount: retrieval.writingTemplates.length,
+        styleCorpusCount: retrieval.styleCorpus.length,
+        experienceRuleCount: retrieval.experienceRules.length,
+        tensionPointCount: retrieval.recentTensionPoints.length,
+      },
+    }
+  }
+
   async buildPolishContext(projectId: string, chapterNo: number) {
     const chapter = await prisma.novelChapter.findUnique({ where: { projectId_chapterNo: { projectId, chapterNo } } })
     const review = chapter ? await prisma.chapterReview.findFirst({ where: { chapterId: chapter.id }, orderBy: { createdAt: 'desc' } }) : null
@@ -75,6 +104,35 @@ export class ContextBuilder {
     })
     if (!project) throw new Error('Project not found: ' + projectId)
     return { project, chapterContent: chapter?.content || '', reviewResult: review, worldSetting: project.worldSetting, characters: project.characters, constraints: project.constraints }
+  }
+
+  async buildPolishContextV25(projectId: string, chapterNo: number) {
+    const baseContext = await this.buildPolishContext(projectId, chapterNo)
+    const [retrieval, tensionAnalysis] = await Promise.all([
+      retrievalService.retrieveForPolish({ projectId, chapterNo }),
+      tensionCurveService.analyzeRecentTension({ projectId, chapterNo: chapterNo - 1, windowSize: 5 }),
+    ])
+    return {
+      ...baseContext,
+      knowledgeEntries: retrieval.knowledgeEntries,
+      genreRules: retrieval.genreRules,
+      writingTemplates: retrieval.writingTemplates,
+      styleCorpus: retrieval.styleCorpus,
+      experienceRules: retrieval.experienceRules,
+      recentTensionPoints: retrieval.recentTensionPoints,
+      tensionAnalysis,
+      retrievalMeta: retrieval.retrievalMeta,
+      contextMeta: {
+        builderVersion: '2.5' as const,
+        chapterNo,
+        knowledgeCount: retrieval.knowledgeEntries.length,
+        genreRuleCount: retrieval.genreRules.length,
+        templateCount: retrieval.writingTemplates.length,
+        styleCorpusCount: retrieval.styleCorpus.length,
+        experienceRuleCount: retrieval.experienceRules.length,
+        tensionPointCount: retrieval.recentTensionPoints.length,
+      },
+    }
   }
 
   // V1.5: Build continuation chapter context with summaries, events, states, foreshadowing
