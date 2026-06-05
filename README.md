@@ -193,3 +193,41 @@ npx tsx apps/api/scripts/migrate-v15-to-v20.ts
 ```
 
 脚本会为已有项目初始化 TemporalState、同步 EventLog、生成 ChapterVersion、按 5 章间隔生成 StateSnapshot，并创建 LiveStateCache。
+
+## V3.0 场景级生成
+
+V3.0 在 V2.5 知识和长篇记忆能力之上，增加场景级反应式生成。用户可以继续使用普通整章生成，也可以在章节详情页选择场景级生成：系统会先规划 3-7 个场景，再逐场景生成、校验、必要时局部修复，提取场景状态补丁并合成为完整章节。
+
+### V3.0 API
+
+```http
+POST /api/projects/:id/chapters/generate
+```
+
+请求体传入 `{"chapterNo": 1, "mode": "scene"}` 时使用场景模式；不传 `mode` 或传 `chapter` 时保持普通整章模式。
+
+```http
+POST /api/projects/:id/chapters/:chapterNo/scenes/plan
+GET  /api/projects/:id/chapters/:chapterNo/scenes/plans
+POST /api/projects/:id/chapters/:chapterNo/scenes/:sceneNo/generate
+POST /api/projects/:id/chapters/:chapterNo/scenes/:sceneNo/validate
+POST /api/projects/:id/chapters/:chapterNo/scenes/:sceneNo/repair
+POST /api/projects/:id/chapters/:chapterNo/scenes/generate-loop
+GET  /api/projects/:id/chapters/:chapterNo/scenes/loop-runs
+POST /api/projects/:id/chapters/:chapterNo/scenes/compose
+GET  /api/projects/:id/chapters/:chapterNo/scenes/composition
+```
+
+场景合成完成后章节状态为 `CHAPTER_GENERATED`。后续仍按人工确认流程执行自检、润色和接受；接受后才会写入摘要、事件、人物状态、伏笔、时间态、实时缓存、快照、经验评分和张力曲线。
+
+## 开发环境注意事项
+
+不要在 `next dev` 正在服务时直接运行 `next build` 后继续使用同一个 dev server。Next.js 会复用 `.next` 目录，构建过程可能让开发服务短暂引用到缺失的 chunk，表现为页面 500。遇到这种情况时：
+
+```bash
+# 停止 Web dev server 后执行
+Remove-Item -Recurse -Force apps/web/.next
+pnpm --filter @novel-agent/web exec next dev -p 3003
+```
+
+完整完成度请参考 `doc/V1.0-V3.0验收矩阵.md`。

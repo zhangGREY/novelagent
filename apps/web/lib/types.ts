@@ -259,10 +259,69 @@ export interface SceneDraft {
   id: string
   projectId: string
   chapterNo: number
+  scenePlanId?: string
   sceneNo: number
   content: string
   wordCount: number
   status: string
+}
+
+export interface SceneValidation {
+  id: string
+  projectId: string
+  chapterNo: number
+  scenePlanId: string
+  sceneDraftId: string
+  overallScore: number
+  goalAchieved: boolean
+  consistencyScore: number
+  characterScore: number
+  conflictScore: number
+  rhythmScore: number
+  tensionScore: number
+  hookScore: number
+  problems?: string
+  suggestions?: string
+  needsRepair: boolean
+  repairInstructions?: string
+  createdAt: string
+}
+
+export interface SceneRepair {
+  id: string
+  projectId: string
+  chapterNo: number
+  scenePlanId: string
+  sceneDraftId: string
+  repairRound: number
+  beforeContent: string
+  afterContent: string
+  repairReason?: string
+  repairResult?: string
+  createdAt: string
+}
+
+export interface SceneStatePatch {
+  id: string
+  projectId: string
+  chapterNo: number
+  sceneNo: number
+  sceneDraftId: string
+  characterChanges?: string
+  locationChanges?: string
+  conflictChanges?: string
+  foreshadowingChanges?: string
+  eventCandidates?: string
+  appliedToLiveState: boolean
+  createdAt: string
+}
+
+export interface SceneDetail {
+  plan: ScenePlan | null
+  draft: SceneDraft | null
+  validations: SceneValidation[]
+  repairs: SceneRepair[]
+  patches: SceneStatePatch[]
 }
 
 export interface SceneLoopRun {

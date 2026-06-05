@@ -1,9 +1,10 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
+import type { ReactNode } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { api, apiFetch } from "@/lib/api"
-import type { ChapterComposition, ChapterVersionEntry, ExperienceEvaluation, MemoryPipelineResult, SceneDraft, SceneLoopRun, ScenePlan } from "@/lib/types"
+import type { ChapterComposition, ChapterVersionEntry, ExperienceEvaluation, MemoryPipelineResult, SceneDetail, SceneDraft, SceneLoopRun, ScenePlan } from "@/lib/types"
 
 const STATUS_BADGE: Record<string, { label: string; color: string }> = {
   DRAFT: { label: "草稿", color: "bg-slate-600/30 text-slate-300 border-slate-500/30" },
@@ -69,6 +70,8 @@ export default function ChapterPage() {
   const [sceneDrafts, setSceneDrafts] = useState<SceneDraft[]>([])
   const [sceneLoopRuns, setSceneLoopRuns] = useState<SceneLoopRun[]>([])
   const [sceneComposition, setSceneComposition] = useState<ChapterComposition | null>(null)
+  const [sceneDetails, setSceneDetails] = useState<Record<number, SceneDetail>>({})
+  const [expandedSceneNo, setExpandedSceneNo] = useState<number | null>(null)
   const [reviewData, setReviewData] = useState<any>(null)
   const [polishData, setPolishData] = useState<any>(null)
   const [pipelineResult, setPipelineResult] = useState<MemoryPipelineResult | null>(null)
@@ -229,6 +232,42 @@ export default function ChapterPage() {
     }
   }
 
+  const loadSceneDetail = async (sceneNo: number) => {
+    const detail = await api.getSceneDetail(id, no, sceneNo) as SceneDetail
+    setSceneDetails((prev) => ({ ...prev, [sceneNo]: detail }))
+    setExpandedSceneNo(sceneNo)
+    return detail
+  }
+
+  const handleSceneAction = async (sceneNo: number, action: "generate" | "validate" | "repair") => {
+    setGenerating("scene-" + action + "-" + sceneNo)
+    setError("")
+    try {
+      if (action === "generate") await api.generateScene(id, no, sceneNo)
+      if (action === "validate") await api.validateScene(id, no, sceneNo)
+      if (action === "repair") await api.repairScene(id, no, sceneNo)
+      await load()
+      await loadSceneDetail(sceneNo)
+    } catch (e: any) {
+      setError(e.message || "场景操作失败")
+    } finally {
+      setGenerating("")
+    }
+  }
+
+  const handleComposeScenes = async () => {
+    setGenerating("scene-compose")
+    setError("")
+    try {
+      setSceneComposition(await api.composeScenes(id, no))
+      await load()
+    } catch (e: any) {
+      setError(e.message || "章节合成失败")
+    } finally {
+      setGenerating("")
+    }
+  }
+
   if (loading) return <div className="flex items-center justify-center min-h-screen text-slate-400">加载中...</div>
 
   if (!chapter) return (
@@ -373,14 +412,17 @@ export default function ChapterPage() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-lg font-semibold text-cyan-300">V3.0 场景级生成</h2>
-            <p className="text-xs text-slate-400 mt-1">先规划场景，再逐场景生成、校验、修复、提取状态补丁，最后合成为完整章节。</p>
+            <p className="text-xs text-slate-400 mt-1">先规划场景，再逐场景生成、校验、修复、提取状态补丁，最后合成为完整章节。合成后继续执行自检、润色和接受，记忆流水线会在接受后写入。</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button onClick={handlePlanScenes} disabled={!!generating} className="px-3 py-2 bg-slate-700 hover:bg-slate-600 disabled:bg-slate-700 rounded-lg text-sm transition">
               {generating === "scene-plan" ? "规划中..." : "重新规划"}
             </button>
             <button onClick={handleSceneLoop} disabled={!!generating} className="px-3 py-2 bg-cyan-600 hover:bg-cyan-500 disabled:bg-slate-600 rounded-lg text-sm font-medium transition">
               {generating === "scene-loop" ? "场景循环中..." : "场景级生成"}
+            </button>
+            <button onClick={handleComposeScenes} disabled={!!generating || sceneDrafts.length === 0} className="px-3 py-2 bg-slate-700 hover:bg-slate-600 disabled:bg-slate-700 disabled:text-slate-500 rounded-lg text-sm transition">
+              {generating === "scene-compose" ? "合成中..." : "合成章节"}
             </button>
           </div>
         </div>
@@ -401,6 +443,11 @@ export default function ChapterPage() {
           <div className="space-y-3">
             {scenePlans.map((plan) => {
               const draft = sceneDrafts.find((item) => item.sceneNo === plan.sceneNo)
+              const detail = sceneDetails[plan.sceneNo]
+              const latestValidation = detail?.validations?.[0]
+              const latestRepair = detail?.repairs?.[0]
+              const latestPatch = detail?.patches?.[0]
+              const isExpanded = expandedSceneNo === plan.sceneNo
               return (
                 <div key={plan.id} className="bg-slate-900/40 rounded-lg border border-slate-700 p-3 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -417,6 +464,58 @@ export default function ChapterPage() {
                     <span>爽点目标：{plan.coolPointTarget}</span>
                   </div>
                   {draft && <p className="text-sm text-slate-300 line-clamp-3 whitespace-pre-wrap">{draft.content}</p>}
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button onClick={() => handleSceneAction(plan.sceneNo, "generate")} disabled={!!generating} className="px-2.5 py-1.5 rounded bg-slate-700 hover:bg-slate-600 disabled:bg-slate-700 text-xs">
+                      {generating === "scene-generate-" + plan.sceneNo ? "生成中..." : draft ? "重新生成场景" : "生成场景"}
+                    </button>
+                    <button onClick={() => handleSceneAction(plan.sceneNo, "validate")} disabled={!!generating || !draft} className="px-2.5 py-1.5 rounded bg-amber-700 hover:bg-amber-600 disabled:bg-slate-700 disabled:text-slate-500 text-xs">
+                      {generating === "scene-validate-" + plan.sceneNo ? "校验中..." : "校验"}
+                    </button>
+                    <button onClick={() => handleSceneAction(plan.sceneNo, "repair")} disabled={!!generating || !latestValidation} className="px-2.5 py-1.5 rounded bg-indigo-700 hover:bg-indigo-600 disabled:bg-slate-700 disabled:text-slate-500 text-xs">
+                      {generating === "scene-repair-" + plan.sceneNo ? "修复中..." : "修复"}
+                    </button>
+                    <button onClick={() => isExpanded ? setExpandedSceneNo(null) : loadSceneDetail(plan.sceneNo)} className="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 border border-slate-700">
+                      {isExpanded ? "收起详情" : "展开详情"}
+                    </button>
+                  </div>
+                  {isExpanded && (
+                    <div className="grid gap-3 lg:grid-cols-2 pt-2">
+                      <SceneDetailBlock title="校验结果" empty="暂无校验结果">
+                        {latestValidation && (
+                          <div className="space-y-2">
+                            <div className="flex flex-wrap gap-2 text-xs">
+                              <span className="rounded bg-amber-900/40 px-2 py-1 text-amber-200">总分 {latestValidation.overallScore}</span>
+                              <span className={latestValidation.needsRepair ? "rounded bg-red-900/40 px-2 py-1 text-red-200" : "rounded bg-emerald-900/40 px-2 py-1 text-emerald-200"}>
+                                {latestValidation.needsRepair ? "需要修复" : "通过"}
+                              </span>
+                              <span className="rounded bg-slate-700 px-2 py-1 text-slate-300">目标{latestValidation.goalAchieved ? "达成" : "未达成"}</span>
+                            </div>
+                            <JsonPreview value={{ problems: parseJson(latestValidation.problems), suggestions: parseJson(latestValidation.suggestions), repairInstructions: latestValidation.repairInstructions }} />
+                          </div>
+                        )}
+                      </SceneDetailBlock>
+                      <SceneDetailBlock title="状态补丁" empty="暂无状态补丁">
+                        {latestPatch && <JsonPreview value={{ appliedToLiveState: latestPatch.appliedToLiveState, characterChanges: parseJson(latestPatch.characterChanges), conflictChanges: parseJson(latestPatch.conflictChanges), foreshadowingChanges: parseJson(latestPatch.foreshadowingChanges), eventCandidates: parseJson(latestPatch.eventCandidates) }} />}
+                      </SceneDetailBlock>
+                      <SceneDetailBlock title="修复对比" empty="暂无修复记录">
+                        {latestRepair && (
+                          <div className="grid gap-2 md:grid-cols-2">
+                            <div>
+                              <div className="mb-1 text-xs text-slate-500">修复前</div>
+                              <p className="max-h-48 overflow-auto whitespace-pre-wrap rounded bg-slate-950/50 p-2 text-xs text-slate-400">{latestRepair.beforeContent}</p>
+                            </div>
+                            <div>
+                              <div className="mb-1 text-xs text-slate-500">修复后</div>
+                              <p className="max-h-48 overflow-auto whitespace-pre-wrap rounded bg-emerald-950/20 p-2 text-xs text-slate-300">{latestRepair.afterContent}</p>
+                            </div>
+                          </div>
+                        )}
+                      </SceneDetailBlock>
+                      <SceneDetailBlock title="场景正文" empty="暂无场景正文">
+                        {(detail?.draft || draft) && <p className="max-h-64 overflow-auto whitespace-pre-wrap text-xs text-slate-300">{(detail?.draft || draft)?.content}</p>}
+                      </SceneDetailBlock>
+                    </div>
+                  )}
                 </div>
               )
             })}
@@ -545,4 +644,17 @@ function ListBlock({ title, color, items }: { title: string; color: string; item
 
 function ResultItem({ ok, label }: { ok: boolean; label: string }) {
   return <div className={ok ? "text-emerald-400" : "text-slate-500"}>{label}：{ok ? "成功" : "未更新"}</div>
+}
+
+function SceneDetailBlock({ title, empty, children }: { title: string; empty: string; children?: ReactNode }) {
+  return (
+    <div className="rounded-lg border border-slate-700 bg-slate-800/50 p-3">
+      <h4 className="mb-2 text-xs font-medium text-slate-300">{title}</h4>
+      {children || <p className="text-xs text-slate-500">{empty}</p>}
+    </div>
+  )
+}
+
+function JsonPreview({ value }: { value: any }) {
+  return <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded bg-slate-950/50 p-2 text-xs text-slate-400">{JSON.stringify(value, null, 2)}</pre>
 }

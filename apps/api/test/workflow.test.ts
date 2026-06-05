@@ -362,6 +362,22 @@ describe('NovelAgent V3.0 scene-level reactive generation', () => {
     expect(loopRun?.completedScenes).toBe(plans.length)
   })
 
+  it('generates a scene-mode chapter through the orchestrator entrypoint', async () => {
+    const project = await buildProjectToOutline('v30-orchestrator-scene-mode')
+    const result = await orchestrator.generateChapter(project.id, 1, { mode: 'scene' }) as any
+
+    const [chapter, plans, loopRun] = await Promise.all([
+      chapterRepository.findByProjectAndNo(project.id, 1),
+      prisma.scenePlan.findMany({ where: { projectId: project.id, chapterNo: 1 } }),
+      prisma.sceneLoopRun.findUnique({ where: { id: result.sceneResult.loopRunId } }),
+    ])
+
+    expect(result.sceneResult.status).toBe('COMPLETED')
+    expect(chapter?.status).toBe('CHAPTER_GENERATED')
+    expect(plans.length).toBeGreaterThanOrEqual(3)
+    expect(loopRun?.status).toBe('COMPLETED')
+  })
+
   it('keeps the normal chapter mode available after adding scene mode', async () => {
     const project = await buildProjectToOutline('v30-chapter-mode')
     await orchestrator.generateChapter(project.id, 1)

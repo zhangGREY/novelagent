@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { api, apiFetch } from "@/lib/api"
 import { cleanOptionalText, cleanText, formatStage, isPlaceholderText } from "@/lib/display"
-import type { Project, Constraint, TemporalState, EventLogEntry, StateSnapshotEntry, ChapterVersionEntry, LLMSettingsDto, MemoryPipelineResult, TensionCurvePoint } from "@/lib/types"
+import type { Project, Constraint, TemporalState, EventLogEntry, StateSnapshotEntry, ChapterVersionEntry, LLMSettingsDto, MemoryPipelineResult, TensionCurvePoint, SceneLoopRun, ChapterComposition } from "@/lib/types"
 
 const STATUS_LABELS: Record<string, string> = {
   INIT: "初始",
@@ -72,7 +72,7 @@ interface AiLog {
   createdAt: string
 }
 
-type TabId = "overview" | "logs" | "summaries" | "events" | "characterStates" | "foreshadowing" | "temporalState" | "eventTimeline" | "liveStateCache" | "snapshots" | "chapterVersions" | "tension" | "creativeAnalysis"
+type TabId = "overview" | "logs" | "summaries" | "events" | "characterStates" | "foreshadowing" | "temporalState" | "eventTimeline" | "liveStateCache" | "snapshots" | "chapterVersions" | "scenes" | "tension" | "creativeAnalysis"
 
 const WORKFLOW_STEPS = [
   { id: "model", label: "模型配置" },
@@ -125,6 +125,9 @@ export default function ProjectDetailPage() {
   const [snapshots, setSnapshots] = useState<StateSnapshotEntry[]>([])
   const [liveStateCache, setLiveStateCache] = useState<any>(null)
   const [chapterVersions, setChapterVersions] = useState<ChapterVersionEntry[]>([])
+  const [sceneRecords, setSceneRecords] = useState<Array<{ chapterNo: number; runs: SceneLoopRun[]; composition: ChapterComposition | null }>>([])
+  const [sceneRecordsLoading, setSceneRecordsLoading] = useState(false)
+  const [sceneRecordsError, setSceneRecordsError] = useState("")
   const [v2EventType, setV2EventType] = useState("")
   const [v2Importance, setV2Importance] = useState(0)
   const [selectedSnapshot, setSelectedSnapshot] = useState<StateSnapshotEntry | null>(null)
@@ -281,6 +284,25 @@ export default function ProjectDetailPage() {
     }
   }, [id, chapters])
 
+  const loadSceneRecords = useCallback(async () => {
+    setSceneRecordsLoading(true)
+    setSceneRecordsError("")
+    try {
+      const records = await Promise.all((chapters || []).map(async (chapter: any) => {
+        const [runs, composition] = await Promise.all([
+          api.getSceneLoopRuns(id, chapter.chapterNo),
+          api.getSceneComposition(id, chapter.chapterNo),
+        ])
+        return { chapterNo: chapter.chapterNo, runs: runs || [], composition }
+      }))
+      setSceneRecords(records.filter((record) => record.runs.length > 0 || record.composition))
+    } catch (e: any) {
+      setSceneRecordsError(e.message || "加载场景记录失败")
+    } finally {
+      setSceneRecordsLoading(false)
+    }
+  }, [id, chapters])
+
   const loadTension = useCallback(async () => {
     setV25Loading(true)
     setV25Error("")
@@ -315,9 +337,10 @@ export default function ProjectDetailPage() {
     else if (activeTab === "liveStateCache") loadLiveStateCache()
     else if (activeTab === "snapshots") loadSnapshots()
     else if (activeTab === "chapterVersions") loadChapterVersions()
+    else if (activeTab === "scenes") loadSceneRecords()
     else if (activeTab === "tension") loadTension()
     else if (activeTab === "creativeAnalysis") loadCreativeAnalysis()
-  }, [activeTab, loadLogs, loadV15Data, loadTemporalState, loadEventLogs, loadLiveStateCache, loadSnapshots, loadChapterVersions, loadTension, loadCreativeAnalysis])
+  }, [activeTab, loadLogs, loadV15Data, loadTemporalState, loadEventLogs, loadLiveStateCache, loadSnapshots, loadChapterVersions, loadSceneRecords, loadTension, loadCreativeAnalysis])
 
   const truncate = (text: string | undefined, max: number) => {
     if (!text) return ""
@@ -386,6 +409,7 @@ export default function ProjectDetailPage() {
   const generateCharacters = () => runWorkspaceAction("生成人物", () => apiFetch("/projects/" + id + "/characters/generate", { method: "POST" }))
   const generateOutline = () => runWorkspaceAction("生成大纲", () => apiFetch("/projects/" + id + "/outlines/generate", { method: "POST" }))
   const generateChapter = () => runWorkspaceAction("生成章节", () => apiFetch("/projects/" + id + "/chapters/generate", { method: "POST", body: JSON.stringify({ chapterNo: 1 }) }))
+  const generateSceneChapter = () => runWorkspaceAction("场景级生成章节", () => apiFetch("/projects/" + id + "/chapters/generate", { method: "POST", body: JSON.stringify({ chapterNo: latestChapterNo, mode: "scene" }) }))
   const reviewChapter = () => runWorkspaceAction("自检章节", () => apiFetch("/projects/" + id + "/chapters/" + latestChapterNo + "/review", { method: "POST" }))
   const polishChapter = () => runWorkspaceAction("润色章节", () => apiFetch("/projects/" + id + "/chapters/" + latestChapterNo + "/polish", { method: "POST" }))
   const acceptChapter = () => runWorkspaceAction("接受章节", () => apiFetch("/projects/" + id + "/chapters/" + latestChapterNo + "/accept", { method: "POST" }))
@@ -406,6 +430,7 @@ export default function ProjectDetailPage() {
     { id: "liveStateCache", label: "实时缓存" },
     { id: "snapshots", label: "快照" },
     { id: "chapterVersions", label: "版本" },
+    { id: "scenes", label: "场景记录" },
     { id: "tension", label: "张力曲线" },
     { id: "creativeAnalysis", label: "创作分析" },
   ]
@@ -564,6 +589,7 @@ export default function ProjectDetailPage() {
             ) : <p className="text-sm text-slate-500">暂无章节正文。</p>}
             <div className="grid gap-2 md:grid-cols-5">
               {!currentChapter && <button onClick={generateChapter} disabled={!modelReady || outlines.length === 0 || isBusy} className="py-2 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-600 rounded-lg text-sm">{operation === "生成章节" ? "生成中..." : "生成第一章"}</button>}
+              {!currentChapter && <button onClick={generateSceneChapter} disabled={!modelReady || outlines.length === 0 || isBusy} className="py-2 bg-cyan-600 hover:bg-cyan-500 disabled:bg-slate-600 rounded-lg text-sm">{operation === "场景级生成章节" ? "生成中..." : "场景级生成第一章"}</button>}
               {currentStatus === "CHAPTER_GENERATED" && <button onClick={reviewChapter} disabled={isBusy} className="py-2 bg-amber-600 hover:bg-amber-500 disabled:bg-slate-600 rounded-lg text-sm">{operation === "自检章节" ? "自检中..." : "自检"}</button>}
               {currentStatus === "CHAPTER_REVIEWED" && <button onClick={polishChapter} disabled={isBusy} className="py-2 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-600 rounded-lg text-sm">{operation === "润色章节" ? "润色中..." : "润色"}</button>}
               {currentStatus === "CHAPTER_POLISHED" && <button onClick={acceptChapter} disabled={isBusy} className="py-2 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-600 rounded-lg text-sm">{operation === "接受章节" ? "接受中..." : "接受"}</button>}
@@ -1035,6 +1061,61 @@ export default function ProjectDetailPage() {
                   <button onClick={() => router.push("/projects/" + id + "/chapters/" + version.chapterNo)} className="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded text-xs text-slate-200">打开章节</button>
                 </div>
               ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === "scenes" && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold">场景生成记录</h2>
+              <p className="text-sm text-slate-400">查看 V3.0 场景循环、章节合成和单章调试入口。场景生成后的章节仍需要继续自检、润色和接受。</p>
+            </div>
+            <button onClick={loadSceneRecords} disabled={sceneRecordsLoading} className="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 disabled:bg-slate-700 rounded-lg text-sm text-slate-200">刷新</button>
+          </div>
+          {sceneRecordsError && <div className="bg-red-900/20 border border-red-700/30 rounded-lg p-3 text-sm text-red-300">{sceneRecordsError}</div>}
+          {sceneRecordsLoading ? (
+            <div className="bg-slate-800/40 rounded-lg p-6 border border-slate-700 text-sm text-slate-400">加载场景记录中...</div>
+          ) : sceneRecords.length === 0 ? (
+            <div className="bg-slate-800/40 rounded-lg p-6 border border-slate-700 text-sm text-slate-400">
+              暂无场景记录。可以在章节详情页使用“场景级生成”，或在项目概览中选择“场景级生成第一章”。
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {sceneRecords.map((record) => {
+                const latestRun = record.runs[0]
+                return (
+                  <div key={record.chapterNo} className="rounded-lg border border-slate-700 bg-slate-800/50 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h3 className="font-medium text-slate-100">第 {record.chapterNo} 章</h3>
+                        <p className="text-xs text-slate-400">运行 {record.runs.length} 次，最近状态 {latestRun?.status || "无"}</p>
+                      </div>
+                      <button onClick={() => router.push("/projects/" + id + "/chapters/" + record.chapterNo)} className="px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 rounded text-xs text-white">打开场景详情</button>
+                    </div>
+                    {latestRun && (
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+                        <div className="rounded bg-slate-900/50 p-2">总场景：{latestRun.totalScenes}</div>
+                        <div className="rounded bg-slate-900/50 p-2">完成：{latestRun.completedScenes}</div>
+                        <div className="rounded bg-slate-900/50 p-2">修复：{latestRun.repairedScenes}</div>
+                        <div className="rounded bg-slate-900/50 p-2">失败：{latestRun.failedScenes}</div>
+                        <div className="rounded bg-slate-900/50 p-2">完成时间：{latestRun.finishedAt ? new Date(latestRun.finishedAt).toLocaleString() : "运行中"}</div>
+                      </div>
+                    )}
+                    {record.composition && (
+                      <div className="rounded border border-cyan-700/30 bg-cyan-950/20 p-3">
+                        <div className="mb-1 flex items-center justify-between text-xs text-cyan-200">
+                          <span>章节合成结果</span>
+                          <span>{record.composition.wordCount} 字</span>
+                        </div>
+                        <p className="line-clamp-4 whitespace-pre-wrap text-sm text-slate-300">{record.composition.composedContent}</p>
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
             </div>
           )}
         </div>

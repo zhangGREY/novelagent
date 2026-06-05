@@ -24,6 +24,7 @@ import { aiLogRepository } from '../repositories/AiGenerationLogRepository'
 import { memoryPipelineService } from './MemoryPipelineService'
 import { chapterVersionService } from './ChapterVersionService'
 import { experienceEvaluationService, tensionCurveService } from './V25KnowledgeServices'
+import { reactiveGenerationLoop } from './scene/V30SceneServices'
 
 export class NovelOrchestrator {
   async generateConcepts(projectId: string) {
@@ -61,11 +62,20 @@ export class NovelOrchestrator {
     try { return await outlineGenerator.generate(projectId) } catch (e) { await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED'); throw e }
   }
 
- async generateChapter(projectId: string, chapterNo: number) {
+ async generateChapter(projectId: string, chapterNo: number, options: { mode?: 'chapter' | 'scene' } = {}) {
    const project = await projectRepository.findById(projectId)
    if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
    ProjectStateGuard.assertProjectInStatus(project, ['OUTLINE_GENERATED', 'READY_FOR_NEXT_CHAPTER'], 'generateChapter')
    try {
+     if (options.mode === 'scene') {
+       const sceneResult = await reactiveGenerationLoop.generateChapterByScenes({
+         projectId,
+         chapterNo,
+         options: { forceReplan: true, autoCompose: true },
+       })
+       const chapter = await chapterRepository.findByProjectAndNo(projectId, chapterNo)
+       return { chapter, sceneResult }
+     }
      // For chapter 2+, use continuation context (summaries, events, character states, foreshadowing)
      if (chapterNo > 1) {
        return await this.generateNextChapter(projectId)
