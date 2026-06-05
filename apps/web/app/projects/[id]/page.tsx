@@ -326,6 +326,8 @@ export default function ProjectDetailPage() {
   const generateNextChapter = () => runWorkspaceAction("生成下一章", () => api.generateNextChapter(id))
   const retryPostProcess = () => runWorkspaceAction("重试后处理", () => api.retryPostProcess(id, latestChapterNo))
 
+  const requirementText = (ready: boolean, text: string) => ready ? text : "前置条件未完成"
+
   const tabs: { id: TabId; label: string }[] = [
     { id: "overview", label: "概览" },
     { id: "logs", label: "AI 日志" },
@@ -410,6 +412,13 @@ export default function ProjectDetailPage() {
             {hasDirtyMetadata && <div className="rounded-lg border border-amber-600/30 bg-amber-900/20 px-3 py-2 text-xs text-amber-200">这条项目的基础信息包含历史占位符，已在界面中隐藏为“未填写”。</div>}
           </section>
 
+          <section className="rounded-xl border border-indigo-700/30 bg-indigo-950/20 p-4">
+            <div className="text-sm font-medium text-indigo-200">生成顺序</div>
+            <p className="mt-1 text-sm text-slate-300">
+              先生成 3 个创意方案，选择最想写的一版；系统会用选中的创意继续生成世界观、人物和大纲。每一步生成后都可以查看结果，不满意时再重新生成。
+            </p>
+          </section>
+
           {!modelReady && (
             <section className="bg-amber-900/20 rounded-xl p-5 border border-amber-700/30 space-y-3">
               <h2 className="text-lg font-semibold text-amber-300">先配置真实模型</h2>
@@ -420,10 +429,17 @@ export default function ProjectDetailPage() {
 
           <section className="bg-slate-800/50 rounded-xl p-5 border border-slate-700 space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-indigo-300">创意方案</h2>
-              <button onClick={generateConcepts} disabled={!modelReady || isBusy} className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-600 rounded-lg text-sm">{operation === "生成创意" ? "生成中..." : concepts.length ? "重新生成" : "生成创意"}</button>
+              <div>
+                <h2 className="text-lg font-semibold text-indigo-300">创意方案</h2>
+                <p className="mt-1 text-xs text-slate-400">根据项目名称、题材、风格、篇幅和灵感生成候选书名、卖点、主角与核心冲突。</p>
+              </div>
+              <button onClick={generateConcepts} disabled={!modelReady || isBusy} className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-600 rounded-lg text-sm">{operation === "生成创意" ? "生成中..." : concepts.length ? "重新生成创意" : "生成 3 个创意方案"}</button>
             </div>
-            {concepts.length === 0 ? <p className="text-sm text-slate-500">暂无创意方案。</p> : (
+            {concepts.length === 0 ? (
+              <div className="rounded-lg border border-slate-700 bg-slate-900/40 p-3 text-sm text-slate-400">
+                点击“生成 3 个创意方案”后，先对比方案的书名、看点和主线钩子；选中其中一个，后续世界观会围绕它展开。
+              </div>
+            ) : (
               <div className="space-y-2">
                 {concepts.map((c: any, i: number) => (
                   <div key={c.id} className={"rounded-lg p-3 border " + (c.id === project.selectedConceptId ? "border-emerald-600/40 bg-emerald-900/20" : "border-slate-700 bg-slate-700/40")}>
@@ -443,17 +459,20 @@ export default function ProjectDetailPage() {
           <section className="grid gap-4 md:grid-cols-3">
             <div className="bg-slate-800/50 rounded-xl p-4 border border-slate-700 space-y-2">
               <h3 className="font-semibold text-indigo-300">世界观</h3>
-              <p className="text-sm text-slate-400 line-clamp-4">{setting?.worldview || "选择创意后生成世界观。"}</p>
+              <p className="text-sm text-slate-400 line-clamp-4">{setting?.worldview || requirementText(!!selectedConcept, "选择创意后，生成世界背景、力量体系、势力格局和主要规则。")}</p>
+              {!selectedConcept && <p className="text-xs text-slate-500">需要先在“创意方案”里点击“选择”。</p>}
               <button onClick={generateSetting} disabled={!modelReady || !selectedConcept || isBusy} className="w-full py-2 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-600 rounded-lg text-sm">{operation === "生成世界观" ? "生成中..." : setting ? "重新生成" : "生成世界观"}</button>
             </div>
             <div className="bg-slate-800/50 rounded-xl p-4 border border-slate-700 space-y-2">
               <h3 className="font-semibold text-indigo-300">人物</h3>
-              <p className="text-sm text-slate-400">已生成 {characters.length} 个角色。</p>
+              <p className="text-sm text-slate-400">{characters.length > 0 ? "已生成 " + characters.length + " 个角色。" : requirementText(!!setting, "世界观完成后，生成主角、反派、盟友和关键配角。")}</p>
+              {!setting && <p className="text-xs text-slate-500">需要先生成世界观。</p>}
               <button onClick={generateCharacters} disabled={!modelReady || !setting || isBusy} className="w-full py-2 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-600 rounded-lg text-sm">{operation === "生成人物" ? "生成中..." : characters.length ? "重新生成" : "生成人物"}</button>
             </div>
             <div className="bg-slate-800/50 rounded-xl p-4 border border-slate-700 space-y-2">
               <h3 className="font-semibold text-indigo-300">大纲</h3>
-              <p className="text-sm text-slate-400">已生成 {outlines.length} 章大纲。</p>
+              <p className="text-sm text-slate-400">{outlines.length > 0 ? "已生成 " + outlines.length + " 章大纲。" : requirementText(characters.length > 0, "人物完成后，生成章节目标、主要事件、冲突、伏笔和结尾钩子。")}</p>
+              {characters.length === 0 && <p className="text-xs text-slate-500">需要先生成人物。</p>}
               <button onClick={generateOutline} disabled={!modelReady || characters.length === 0 || isBusy} className="w-full py-2 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-600 rounded-lg text-sm">{operation === "生成大纲" ? "生成中..." : outlines.length ? "重新生成" : "生成大纲"}</button>
               {outlines.length > 0 && <button onClick={() => router.push("/projects/" + id + "/outline")} className="w-full py-2 bg-slate-700 hover:bg-slate-600 rounded-lg text-sm">编辑大纲</button>}
             </div>
