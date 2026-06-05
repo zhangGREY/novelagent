@@ -6,13 +6,14 @@ import { characterStateRepository } from '../repositories/CharacterStateReposito
 import { foreshadowingRepository } from '../repositories/ForeshadowingRepository'
 import { AppError, ErrorCode } from '../utils/errors'
 import { prisma } from '../lib/prisma'
+import { memoryPipelineService } from '../services/MemoryPipelineService'
 
 export async function continuationRoutes(server: FastifyInstance) {
  server.post('/projects/:id/chapters/next', async (request) => {
    const { id } = request.params as { id: string }
    const chapter = await orchestrator.generateNextChapter(id)
    if (!chapter) throw new AppError(ErrorCode.POST_PROCESS_FAILED, 'Next chapter generation returned no result', 500)
-   return { success: true, data: { chapterNo: chapter.chapterNo, status: 'CHAPTER_POLISHED' } }
+   return { success: true, data: { chapterNo: chapter.chapterNo, status: 'CHAPTER_GENERATED' } }
  })
 
   server.post('/projects/:id/chapters/batch', async (request) => {
@@ -40,9 +41,16 @@ export async function continuationRoutes(server: FastifyInstance) {
    if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
    await prisma.novelProject.update({ where: { id }, data: { status: 'CHAPTER_POST_PROCESSING', currentStage: 'CHAPTER_POST_PROCESSING' } })
    try {
-     await orchestrator.postProcessAcceptedChapter(id, no)
+     const pipelineResult = await memoryPipelineService.runAfterChapterAccepted({ projectId: id, chapterNo: no })
+     if (pipelineResult.errors.length > 0) {
+       throw new AppError(
+         ErrorCode.MEMORY_PIPELINE_FAILED,
+         'Memory pipeline failed: ' + pipelineResult.errors.join('; '),
+         500,
+       )
+     }
      await prisma.novelProject.update({ where: { id }, data: { status: 'READY_FOR_NEXT_CHAPTER', currentStage: 'READY_FOR_NEXT_CHAPTER' } })
-     return { success: true }
+     return { success: true, data: { pipelineResult } }
    } catch (e) {
      await prisma.novelProject.update({ where: { id }, data: { status: 'CHAPTER_POST_PROCESSING_FAILED', currentStage: 'CHAPTER_POST_PROCESSING_FAILED' } })
      throw e

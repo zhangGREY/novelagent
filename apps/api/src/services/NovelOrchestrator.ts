@@ -99,6 +99,13 @@ export class NovelOrchestrator {
    let pipelineResult: any = null
    try {
      pipelineResult = await memoryPipelineService.runAfterChapterAccepted({ projectId, chapterNo })
+     if (pipelineResult?.errors?.length) {
+       throw new AppError(
+         ErrorCode.MEMORY_PIPELINE_FAILED,
+         'Memory pipeline failed: ' + pipelineResult.errors.join('; '),
+         500,
+       )
+     }
      logger.info('Memory pipeline result for chapter ' + chapterNo + ': ' + JSON.stringify(pipelineResult))
      await projectRepository.updateStatus(projectId, 'READY_FOR_NEXT_CHAPTER', 'READY_FOR_NEXT_CHAPTER')
      await projectRepository.update(projectId, { lastAcceptedChapterNo: chapterNo })
@@ -109,7 +116,7 @@ export class NovelOrchestrator {
    return { pipelineResult }
  }
 
-  async generateNextChapter(projectId: string) {
+  async generateNextChapter(projectId: string, options: { autoReviewAndPolish?: boolean } = {}) {
     const project = await projectRepository.findById(projectId)
     if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
     ProjectStateGuard.assertProjectInStatus(project, ['READY_FOR_NEXT_CHAPTER'], 'generateNextChapter')
@@ -166,12 +173,23 @@ export class NovelOrchestrator {
         throw new AppError(ErrorCode.LLM_JSON_PARSE_FAILED, 'Continuation chapter output parse failed')
       }
       const data = parsed.parsed as any
-      await chapterRepository.create({ projectId, chapterNo: nextChapterNo, title: data.title || ('Chapter ' + nextChapterNo), content: data.content || '', wordCount: data.wordCount || 0, rawResponse: result.rawText })
+      const chapter = await chapterRepository.create({ projectId, chapterNo: nextChapterNo, title: data.title || ('第' + nextChapterNo + '章'), content: data.content || '', wordCount: data.wordCount || 0, rawResponse: result.rawText, status: 'CHAPTER_GENERATED' })
+      await chapterVersionService.createVersion({
+        projectId,
+        chapterId: chapter.id,
+        chapterNo: nextChapterNo,
+        versionType: 'GENERATED',
+        title: chapter.title,
+        content: chapter.content,
+        changeReason: 'Continuation chapter generated',
+      })
       await aiLogRepository.create({ projectId, stage: isV2 ? 'continuation_chapter_v2' : 'continuation_chapter', prompt, rawResponse: result.rawText, parsedResult: JSON.stringify(data), success: true, modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
       await projectRepository.updateStatus(projectId, 'CHAPTER_GENERATED', 'CHAPTER_GENERATED')
       await projectRepository.update(projectId, { lastGeneratedChapterNo: nextChapterNo })
-      await this.reviewChapter(projectId, nextChapterNo)
-      await this.polishChapter(projectId, nextChapterNo)
+      if (options.autoReviewAndPolish) {
+        await this.reviewChapter(projectId, nextChapterNo)
+        await this.polishChapter(projectId, nextChapterNo)
+      }
       return await chapterRepository.findByProjectAndNo(projectId, nextChapterNo)
     } catch (e) {
       if (!(e instanceof AppError)) { await projectRepository.updateStatus(projectId, 'FAILED'); logger.error('Next chapter generation failed: ' + String(e)) }
@@ -186,7 +204,7 @@ export class NovelOrchestrator {
     ProjectStateGuard.assertProjectInStatus(project, ['READY_FOR_NEXT_CHAPTER'], 'batchGenerateChapters')
     const generatedChapters = []
     for (let i = 0; i < count; i++) {
-      const chapter = await this.generateNextChapter(projectId)
+      const chapter = await this.generateNextChapter(projectId, { autoReviewAndPolish: true })
       if (!chapter) break
       if (autoAcceptPolished) { await this.acceptChapter(projectId, chapter.chapterNo) } else { break }
       generatedChapters.push(chapter)

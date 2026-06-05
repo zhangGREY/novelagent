@@ -48,6 +48,11 @@ export function getAllowedActions(status: string): string[] {
   return actions
 }
 
+// Alias kept for workflow UIs that describe actions as state transitions.
+export function getAllowedTransitions(status: string): string[] {
+  return getAllowedActions(status)
+}
+
 // Chinese label map for display
 export const STATUS_LABELS: Record<string, string> = {
   INIT: "初始",

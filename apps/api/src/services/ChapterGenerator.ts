@@ -7,6 +7,7 @@ import { projectRepository } from '../repositories/ProjectRepository'
 import { parseAndFixJson } from '../utils/jsonParser'
 import { logger } from '../utils/logger'
 import { AppError, ErrorCode } from '../utils/errors'
+import { chapterVersionService } from './ChapterVersionService'
 
 export class ChapterGenerator {
   async generate(projectId: string, chapterNo: number) {
@@ -30,7 +31,16 @@ export class ChapterGenerator {
         throw new AppError(ErrorCode.LLM_JSON_PARSE_FAILED, 'AI 输出解析失败')
       }
       const data = parsed.parsed as any
-      await chapterRepository.create({ projectId, chapterNo, title: data.title || '第' + chapterNo + '章', content: data.content || '', wordCount: data.wordCount || 0, rawResponse: result.rawText })
+      const chapter = await chapterRepository.create({ projectId, chapterNo, title: data.title || '第' + chapterNo + '章', content: data.content || '', wordCount: data.wordCount || 0, rawResponse: result.rawText, status: 'CHAPTER_GENERATED' })
+      await chapterVersionService.createVersion({
+        projectId,
+        chapterId: chapter.id,
+        chapterNo,
+        versionType: 'GENERATED',
+        title: chapter.title,
+        content: chapter.content,
+        changeReason: 'Chapter generated',
+      })
       await aiLogRepository.create({ projectId, stage: 'chapter', prompt, rawResponse: result.rawText, parsedResult: JSON.stringify(data), success: true, modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
       await projectRepository.updateStatus(projectId, 'CHAPTER_GENERATED', 'CHAPTER_GENERATED')
     } catch (e) {

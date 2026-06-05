@@ -52,6 +52,7 @@ export class ReviewGenerator {
           if (data[key]) dbData[key] = JSON.stringify(data[key])
         }
         await reviewRepository.create(dbData)
+        await chapterRepository.update(projectId, chapterNo, { status: 'CHAPTER_REVIEWED' })
       }
       await aiLogRepository.create({ projectId, stage: 'review', prompt, rawResponse: result.rawText, parsedResult: JSON.stringify(data), success: true, modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
       await projectRepository.updateStatus(projectId, 'CHAPTER_REVIEWED', 'CHAPTER_REVIEWED')
