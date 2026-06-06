@@ -77,6 +77,7 @@ export default function ChapterPage() {
   const [sceneDetails, setSceneDetails] = useState<Record<number, SceneDetail>>({})
   const [expandedSceneNo, setExpandedSceneNo] = useState<number | null>(null)
   const [reviewData, setReviewData] = useState<any>(null)
+  const [polishedReviewData, setPolishedReviewData] = useState<any>(null)
   const [polishData, setPolishData] = useState<any>(null)
   const [pipelineResult, setPipelineResult] = useState<MemoryPipelineResult | null>(null)
   const [restoreConfirm, setRestoreConfirm] = useState<string | null>(null)
@@ -91,10 +92,11 @@ export default function ChapterPage() {
     setLoading(true)
     setError("")
     try {
-      const [chapterData, logsData, projectData] = await Promise.all([
+      const [chapterData, logsData, projectData, reviewState] = await Promise.all([
         apiFetch<any>("/projects/" + id + "/chapters/" + no),
         apiFetch<any[]>("/projects/" + id + "/logs"),
         apiFetch<any>("/projects/" + id),
+        api.getChapterReviewState(id, no).catch(() => null),
       ])
       setChapter(chapterData)
       setProject(projectData)
@@ -120,10 +122,11 @@ export default function ChapterPage() {
       }
 
       const logs = logsData || []
-      const reviewLogs = logs.filter((log) => ["review", "review_v25"].includes(log.stage) && log.parsedResult)
       const polishLogs = logs.filter((log) => ["polish", "polish_v25"].includes(log.stage) && log.parsedResult)
-      setReviewData(reviewLogs.length ? parseJson(reviewLogs[0].parsedResult) : null)
-      setPolishData(polishLogs.length ? parseJson(polishLogs[0].parsedResult) : null)
+      const currentPolish = polishLogs.map((log) => parseJson(log.parsedResult)).find((data) => !data?.chapterNo || Number(data.chapterNo) === no)
+      setReviewData(reviewState?.originalReview || null)
+      setPolishedReviewData(reviewState?.polishedReview || null)
+      setPolishData(currentPolish || null)
     } catch (e: any) {
       setError(e.message || "加载章节失败")
     } finally {
@@ -154,7 +157,7 @@ export default function ChapterPage() {
       await load()
       return
     }
-    if (action === "polish" && currentProjectStatus !== "CHAPTER_REVIEWED") {
+    if (action === "polish" && !["CHAPTER_REVIEWED", "CHAPTER_POLISHED"].includes(currentProjectStatus)) {
       setError(currentProjectStatus === "CHAPTER_POLISHED" ? "本章已经完成润色，请继续接受优化版。" : "当前状态不能润色，请先完成自检。")
       await load()
       return
@@ -172,6 +175,20 @@ export default function ChapterPage() {
       await load()
     } catch (e: any) {
       setError(e.message || "操作失败")
+    } finally {
+      setGenerating("")
+    }
+  }
+
+  const handleReviewPolished = async () => {
+    setGenerating("review-polished")
+    setError("")
+    try {
+      const result = await api.reviewPolishedChapter(id, no)
+      setPolishedReviewData(result?.review || null)
+      await load()
+    } catch (e: any) {
+      setError(e.message || "优化版复检失败")
     } finally {
       setGenerating("")
     }
@@ -308,9 +325,14 @@ export default function ChapterPage() {
   const badge = STATUS_BADGE[status] || STATUS_BADGE.DRAFT
   const showRecoverReviewBtn = workflowStatus === "FAILED" && status === "CHAPTER_GENERATED"
   const showReviewBtn = workflowStatus === "CHAPTER_GENERATED"
-  const showPolishBtn = workflowStatus === "CHAPTER_REVIEWED"
+  const showPolishBtn = workflowStatus === "CHAPTER_REVIEWED" || workflowStatus === "CHAPTER_POLISHED"
   const showAcceptBtn = workflowStatus === "CHAPTER_POLISHED"
+  const originalScore = typeof reviewData?.overallScore === "number" ? reviewData.overallScore : null
+  const polishedScore = typeof polishedReviewData?.overallScore === "number" ? polishedReviewData.overallScore : null
+  const scoreDelta = originalScore !== null && polishedScore !== null ? polishedScore - originalScore : null
+  const polishedWorseThanOriginal = scoreDelta !== null && scoreDelta < 0
   const isFinal = status === "FINAL" || workflowStatus === "READY_FOR_NEXT_CHAPTER"
+  const canUseOriginalFinal = status === "FINAL" && polishedWorseThanOriginal && Boolean(chapter?.content)
   const isPostProcessing = workflowStatus === "CHAPTER_POST_PROCESSING"
   const isPostProcessFailed = workflowStatus === "CHAPTER_POST_PROCESSING_FAILED"
   const problems = listFrom(reviewData?.problems)
@@ -324,6 +346,7 @@ export default function ChapterPage() {
           <button onClick={() => router.push("/projects/" + id)} className="text-sm text-slate-400 hover:text-slate-200">项目工作台</button>
           <span className="text-slate-600">/</span>
           <h1 className="min-w-0 flex-1 text-xl font-semibold">第 {no} 章{chapter.title ? " · " + chapter.title : ""}</h1>
+          <a href={api.exportChaptersUrl(id)} download className="rounded-md border border-emerald-500/50 px-3 py-1.5 text-sm text-emerald-100 hover:bg-emerald-500/10">下载章节合集</a>
           <span className={"rounded-full border px-2.5 py-1 text-xs font-medium " + badge.color}>{badge.label}</span>
         </div>
 
@@ -386,6 +409,40 @@ export default function ChapterPage() {
               {generating === "post-process" ? "重试中..." : "重试后处理"}
             </button>
           </div>
+        )}
+
+        {(reviewData || chapter.polishedContent) && (
+          <section className="space-y-4 rounded-lg border border-slate-700 bg-slate-800/50 p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-semibold text-slate-100">质量评分对比</h2>
+                <p className="mt-1 text-sm text-slate-400">原文自检只对应生成后的正文；优化版复检只对应润色后的正文。</p>
+              </div>
+              {chapter.polishedContent && (
+                <button onClick={handleReviewPolished} disabled={!!generating} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium transition hover:bg-emerald-500 disabled:bg-slate-600">
+                  {generating === "review-polished" ? "复检中..." : "复检优化版"}
+                </button>
+              )}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-lg bg-slate-700/50 p-3">
+                <div className="text-xs text-slate-400">原文自检分</div>
+                <div className="mt-1 text-2xl font-semibold text-amber-300">{originalScore ?? "未自检"}</div>
+                <div className="mt-1 text-xs text-slate-500">润色前质量</div>
+              </div>
+              <div className="rounded-lg bg-slate-700/50 p-3">
+                <div className="text-xs text-slate-400">优化版复检分</div>
+                <div className="mt-1 text-2xl font-semibold text-emerald-300">{polishedScore ?? (chapter.polishedContent ? "未复检" : "无优化版")}</div>
+                <div className="mt-1 text-xs text-slate-500">润色后质量</div>
+              </div>
+              <div className="rounded-lg bg-slate-700/50 p-3">
+                <div className="text-xs text-slate-400">分数变化</div>
+                <div className={"mt-1 text-2xl font-semibold " + (scoreDelta === null ? "text-slate-300" : scoreDelta >= 0 ? "text-emerald-300" : "text-red-300")}>{scoreDelta === null ? "待复检" : (scoreDelta > 0 ? "+" : "") + scoreDelta}</div>
+                <div className="mt-1 text-xs text-slate-500">用于判断是否采纳优化版</div>
+              </div>
+            </div>
+            {polishedWorseThanOriginal && <div className="rounded-lg border border-red-700/30 bg-red-900/20 p-3 text-sm text-red-100">优化版复检分低于原文自检分，建议采纳原文或重新润色后再复检。</div>}
+          </section>
         )}
 
         {reviewData && (
@@ -646,7 +703,20 @@ export default function ChapterPage() {
           {showPolishBtn && <button onClick={() => handleAction("polish")} disabled={!!generating} className="w-full rounded-lg bg-indigo-600 py-3 font-medium transition hover:bg-indigo-500 disabled:bg-slate-600">{generating === "polish" ? "润色中..." : "润色优化"}</button>}
           {showAcceptBtn && <button onClick={() => handleAction("accept")} disabled={!!generating} className="w-full rounded-lg bg-emerald-600 py-3 font-medium transition hover:bg-emerald-500 disabled:bg-slate-600">{generating === "accept" ? "接受中..." : "接受优化版"}</button>}
           {chapter.content && <button onClick={handleExperienceEvaluate} disabled={!!generating} className="w-full rounded-lg bg-slate-700 py-3 font-medium transition hover:bg-slate-600 disabled:bg-slate-700">{generating === "experience" ? "经验评分中..." : "生成 V2.5 经验评分"}</button>}
-          {isFinal && !isPostProcessing && !isPostProcessFailed && <div className="py-3 text-center font-medium text-emerald-400">章节已完成</div>}
+          {canUseOriginalFinal && (
+            <div className="rounded-lg border border-amber-700/30 bg-amber-900/20 p-4 space-y-3">
+              <p className="text-sm text-amber-100">优化版复检分低于原文自检分，建议改用原文作为最终稿，或重新润色后再评估。</p>
+              <div className="grid grid-cols-2 gap-2">
+                <button onClick={() => handleAction("use-original-final")} disabled={!!generating} className="rounded-lg bg-emerald-700 py-2.5 text-sm font-medium transition hover:bg-emerald-600 disabled:bg-slate-600">
+                  {generating === "use-original-final" ? "切换中..." : "改用原文最终稿"}
+                </button>
+                <button onClick={() => handleAction("repolish-historical")} disabled={!!generating} className="rounded-lg bg-indigo-600 py-2.5 text-sm font-medium transition hover:bg-indigo-500 disabled:bg-slate-600">
+                  {generating === "repolish-historical" ? "润色中..." : "重新润色"}
+                </button>
+              </div>
+            </div>
+          )}
+{isFinal && !isPostProcessing && !isPostProcessFailed && <div className="py-3 text-center font-medium text-emerald-400">章节已完成</div>}
         </div>
       </div>
     </main>

@@ -9,31 +9,50 @@ import { logger } from '../utils/logger'
 import { AppError, ErrorCode } from '../utils/errors'
 import { prisma } from '../lib/prisma'
 
+const DEFAULT_BATCH_SIZE = 30
+const MAX_FILL_ATTEMPTS = 4
+
+function normalizeOutline(projectId: string, outline: any, fallbackChapterNo: number) {
+  const chapterNo = Number(outline?.chapterNo || fallbackChapterNo)
+  return {
+    volumeNo: Number(outline?.volumeNo || Math.ceil(chapterNo / 10)),
+    chapterNo,
+    chapterTitle: String(outline?.chapterTitle || `第${chapterNo}章`),
+    chapterGoal: outline?.chapterGoal ? String(outline.chapterGoal) : undefined,
+    mainEvent: outline?.mainEvent ? String(outline.mainEvent) : undefined,
+    conflict: outline?.conflict ? String(outline.conflict) : undefined,
+    characterChange: outline?.characterChange ? String(outline.characterChange) : undefined,
+    foreshadowing: outline?.foreshadowing ? String(outline.foreshadowing) : undefined,
+    hook: outline?.hook ? String(outline.hook) : undefined,
+    expectedWordCount: outline?.expectedWordCount ? Number(outline.expectedWordCount) : 2500,
+    rawResponse: outline?.rawResponse,
+  }
+}
+
+function requestedRange(existingChapterNos: Set<number>, startChapterNo: number, endChapterNo: number) {
+  const missing: number[] = []
+  for (let chapterNo = startChapterNo; chapterNo <= endChapterNo; chapterNo += 1) {
+    if (!existingChapterNos.has(chapterNo)) missing.push(chapterNo)
+  }
+  return {
+    missing,
+    nextStartChapterNo: missing[0],
+    nextCount: missing.length,
+  }
+}
+
 export class OutlineGenerator {
   async generate(projectId: string) {
     await projectRepository.updateStatus(projectId, 'OUTLINE_GENERATING', 'OUTLINE_GENERATING')
     try {
-      const ctx = await contextBuilder.buildOutlineContext(projectId)
-      const prompt = promptService.render('outline', {
-        project: ctx.project.genre + '/' + ctx.project.style,
-        selectedConcept: JSON.stringify(ctx.selectedConcept),
-        worldSetting: JSON.stringify(ctx.worldSetting),
-        characters: JSON.stringify(ctx.characters),
-        constraints: ctx.constraints.map((c: any) => c.content).join('；') || '无',
-      })
-      const result = await llmClient.generate({ stage: 'outline', prompt })
-      const parsed = parseAndFixJson(result.rawText)
-      if (!parsed.success || !(parsed.parsed as any)?.outlines) {
-        await aiLogRepository.create({ projectId, stage: 'outline', prompt, rawResponse: result.rawText, success: false, errorMessage: 'JSON parse failed', modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
-        await projectRepository.updateStatus(projectId, 'FAILED')
-        throw new AppError(ErrorCode.LLM_JSON_PARSE_FAILED, 'AI 输出解析失败')
-      }
-      const outlines = (parsed.parsed as any).outlines
-      await outlineRepository.createMany(projectId, outlines)
-      await aiLogRepository.create({ projectId, stage: 'outline', prompt, rawResponse: result.rawText, parsedResult: JSON.stringify(outlines), success: true, modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
+      await this.fillOutlineRange(projectId, 1, DEFAULT_BATCH_SIZE, 'outline')
       await projectRepository.updateStatus(projectId, 'OUTLINE_GENERATED', 'OUTLINE_GENERATED')
+      return outlineRepository.findByProjectId(projectId)
     } catch (e) {
-      if (!(e instanceof AppError)) { await projectRepository.updateStatus(projectId, 'FAILED'); logger.error('Outline generation failed', { error: String(e) }) }
+      if (!(e instanceof AppError)) {
+        await projectRepository.updateStatus(projectId, 'FAILED')
+        logger.error('Outline generation failed', { error: String(e) })
+      }
       throw e
     }
   }
@@ -41,14 +60,128 @@ export class OutlineGenerator {
   async extend(projectId: string, input: { startChapterNo?: number; count?: number } = {}) {
     const project = await projectRepository.findById(projectId)
     if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
-    const count = Math.min(Math.max(Number(input.count || 30), 1), 100)
+
+    const requestedCount = Math.min(Math.max(Number(input.count || DEFAULT_BATCH_SIZE), 1), 100)
     const existingOutlines = await outlineRepository.findByProjectId(projectId)
-    const maxOutlineChapterNo = existingOutlines.reduce((max: number, outline: any) => Math.max(max, outline.chapterNo), 0)
-    const startChapterNo = input.startChapterNo && input.startChapterNo > 0 ? Number(input.startChapterNo) : maxOutlineChapterNo + 1
-    if (startChapterNo <= maxOutlineChapterNo) {
-      throw new AppError(ErrorCode.VALIDATION_ERROR, 'startChapterNo must be greater than existing max outline chapter ' + maxOutlineChapterNo, 400)
+    const maxOutlineChapterNo = existingOutlines.reduce((max: number, outline: any) => Math.max(max, Number(outline.chapterNo || 0)), 0)
+    const startChapterNo = input.startChapterNo && Number(input.startChapterNo) > 0
+      ? Number(input.startChapterNo)
+      : maxOutlineChapterNo + 1
+
+    if (startChapterNo <= 0) {
+      throw new AppError(ErrorCode.VALIDATION_ERROR, 'startChapterNo must be positive', 400)
     }
 
+    const stageEndChapterNo = Math.ceil(startChapterNo / DEFAULT_BATCH_SIZE) * DEFAULT_BATCH_SIZE
+    const count = startChapterNo <= maxOutlineChapterNo + 1
+      ? Math.min(requestedCount, stageEndChapterNo - startChapterNo + 1)
+      : requestedCount
+    const endChapterNo = startChapterNo + count - 1
+    await this.fillOutlineRange(projectId, startChapterNo, count, 'outline_extend')
+    const outlines = await outlineRepository.findByProjectId(projectId)
+    return outlines.filter((outline: any) => Number(outline.chapterNo) >= startChapterNo && Number(outline.chapterNo) <= endChapterNo)
+  }
+
+  private async fillOutlineRange(projectId: string, startChapterNo: number, count: number, preferredStage: 'outline' | 'outline_extend') {
+    const endChapterNo = startChapterNo + count - 1
+    let existingOutlines = await outlineRepository.findByProjectId(projectId)
+    let existingChapterNos = new Set(existingOutlines.map((outline: any) => Number(outline.chapterNo)))
+    let missingState = requestedRange(existingChapterNos, startChapterNo, endChapterNo)
+    let attempts = 0
+
+    while (missingState.missing.length > 0 && attempts < MAX_FILL_ATTEMPTS) {
+      attempts += 1
+      const requestedStart = missingState.nextStartChapterNo || startChapterNo
+      const requestedCount = missingState.nextCount
+      const stage = preferredStage === 'outline' && requestedStart === 1 && requestedCount >= DEFAULT_BATCH_SIZE ? 'outline' : 'outline_extend'
+      const generated = await this.generateOutlineBatch(projectId, stage, requestedStart, requestedCount, existingOutlines)
+
+      const usable = generated
+        .map((outline: any, index: number) => normalizeOutline(projectId, outline, requestedStart + index))
+        .filter((outline: any) => outline.chapterNo >= requestedStart && outline.chapterNo <= endChapterNo)
+        .filter((outline: any) => missingState.missing.includes(outline.chapterNo))
+        .sort((a: any, b: any) => a.chapterNo - b.chapterNo)
+
+      if (usable.length === 0) {
+        break
+      }
+
+      await outlineRepository.upsertMany(projectId, usable)
+      existingOutlines = await outlineRepository.findByProjectId(projectId)
+      existingChapterNos = new Set(existingOutlines.map((outline: any) => Number(outline.chapterNo)))
+      missingState = requestedRange(existingChapterNos, startChapterNo, endChapterNo)
+    }
+
+    if (missingState.missing.length > 0) {
+      throw new AppError(
+        ErrorCode.LLM_JSON_PARSE_FAILED,
+        `AI 大纲只补齐到 ${count - missingState.missing.length}/${count} 章，仍缺第 ${missingState.missing.slice(0, 8).join(', ')} 章，请重试扩展大纲。`,
+        500,
+      )
+    }
+  }
+
+  private async generateOutlineBatch(
+    projectId: string,
+    stage: 'outline' | 'outline_extend',
+    startChapterNo: number,
+    count: number,
+    existingOutlines: any[],
+  ) {
+    const ctx = await contextBuilder.buildOutlineContext(projectId)
+    const prompt = stage === 'outline'
+      ? promptService.render('outline', {
+          project: JSON.stringify({
+            title: ctx.project.title,
+            genre: ctx.project.genre,
+            style: ctx.project.style,
+            lengthType: ctx.project.lengthType,
+            startChapterNo,
+            count,
+          }),
+          selectedConcept: JSON.stringify(ctx.selectedConcept),
+          worldSetting: JSON.stringify(ctx.worldSetting),
+          characters: JSON.stringify(ctx.characters),
+          constraints: ctx.constraints.map((c: any) => c.content).join('\n') || '无',
+          startChapterNo: String(startChapterNo),
+          count: String(count),
+        })
+      : await this.renderExtendPrompt(projectId, ctx, startChapterNo, count, existingOutlines)
+
+    const result = await llmClient.generate({ stage, prompt })
+    const parsed = parseAndFixJson(result.rawText)
+    if (!parsed.success || !(parsed.parsed as any)?.outlines) {
+      await aiLogRepository.create({
+        projectId,
+        stage,
+        prompt,
+        rawResponse: result.rawText,
+        success: false,
+        errorMessage: 'JSON parse failed',
+        modelName: result.modelName,
+        provider: result.provider,
+        durationMs: result.durationMs,
+      })
+      if (stage === 'outline') await projectRepository.updateStatus(projectId, 'FAILED')
+      throw new AppError(ErrorCode.LLM_JSON_PARSE_FAILED, 'AI 输出解析失败')
+    }
+
+    const outlines = Array.isArray((parsed.parsed as any).outlines) ? (parsed.parsed as any).outlines : []
+    await aiLogRepository.create({
+      projectId,
+      stage,
+      prompt,
+      rawResponse: result.rawText,
+      parsedResult: JSON.stringify(outlines),
+      success: true,
+      modelName: result.modelName,
+      provider: result.provider,
+      durationMs: result.durationMs,
+    })
+    return outlines
+  }
+
+  private async renderExtendPrompt(projectId: string, ctx: any, startChapterNo: number, count: number, existingOutlines: any[]) {
     const [recentSummaries, openForeshadowing] = await Promise.all([
       prisma.chapterSummary.findMany({
         where: { projectId },
@@ -61,9 +194,7 @@ export class OutlineGenerator {
         take: 20,
       }),
     ])
-    const recentOutlines = existingOutlines.slice(-10)
-    const ctx = await contextBuilder.buildOutlineContext(projectId)
-    const prompt = promptService.render('outline_extend', {
+    return promptService.render('outline_extend', {
       project: JSON.stringify({
         title: ctx.project.title,
         genre: ctx.project.genre,
@@ -75,34 +206,12 @@ export class OutlineGenerator {
       selectedConcept: JSON.stringify(ctx.selectedConcept),
       worldSetting: JSON.stringify(ctx.worldSetting),
       characters: JSON.stringify(ctx.characters),
-      recentOutlines: JSON.stringify(recentOutlines),
+      recentOutlines: JSON.stringify(existingOutlines.slice(-10)),
       recentSummaries: JSON.stringify([...recentSummaries].reverse()),
       openForeshadowing: JSON.stringify(openForeshadowing),
       startChapterNo: String(startChapterNo),
       count: String(count),
     })
-    const result = await llmClient.generate({ stage: 'outline_extend', prompt })
-    const parsed = parseAndFixJson(result.rawText)
-    if (!parsed.success || !(parsed.parsed as any)?.outlines) {
-      await aiLogRepository.create({ projectId, stage: 'outline_extend', prompt, rawResponse: result.rawText, success: false, errorMessage: 'JSON parse failed', modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
-      throw new AppError(ErrorCode.LLM_JSON_PARSE_FAILED, 'AI 输出解析失败')
-    }
-
-    const outlines = ((parsed.parsed as any).outlines || [])
-      .map((outline: any, index: number) => ({
-        ...outline,
-        chapterNo: Number(outline.chapterNo || startChapterNo + index),
-        volumeNo: Number(outline.volumeNo || Math.ceil((startChapterNo + index) / 10)),
-        expectedWordCount: outline.expectedWordCount ? Number(outline.expectedWordCount) : 2500,
-      }))
-      .filter((outline: any) => outline.chapterNo >= startChapterNo)
-      .sort((a: any, b: any) => a.chapterNo - b.chapterNo)
-      .slice(0, count)
-
-    if (outlines.length === 0) throw new AppError(ErrorCode.LLM_JSON_PARSE_FAILED, 'AI 未返回可用大纲')
-    await outlineRepository.upsertMany(projectId, outlines)
-    await aiLogRepository.create({ projectId, stage: 'outline_extend', prompt, rawResponse: result.rawText, parsedResult: JSON.stringify(outlines), success: true, modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
-    return outlines
   }
 }
 

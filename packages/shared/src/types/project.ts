@@ -72,10 +72,60 @@ export interface DashboardRiskDto {
   actionLabel?: string
 }
 
+export type RiskSuggestionActionType =
+  | 'POLISH_CURRENT_CHAPTER'
+  | 'OPEN_CHAPTER_DETAIL'
+  | 'PATCH_NEXT_OUTLINE'
+  | 'PATCH_FUTURE_OUTLINES'
+  | 'CREATE_KNOWLEDGE_RULE'
+  | 'OPEN_STORY_HEALTH'
+
+export interface RiskSuggestionDto {
+  id: string
+  riskCode: string
+  riskTitle: string
+  title: string
+  category: '立即修复' | '安排到后续章节' | '查看详情'
+  recommended: boolean
+  explanation: string
+  reason: string
+  impact: string
+  expectedEffect: string
+  requiresModel: boolean
+  actionType: RiskSuggestionActionType
+  buttonLabel: string
+  enabled: boolean
+  disabledReason?: string
+  route?: string
+  payload?: Record<string, unknown>
+  previewChanges: string[]
+}
+
+export interface ApplyRiskSuggestionResult {
+  suggestionId: string
+  actionType: RiskSuggestionActionType
+  applied: boolean
+  changedOutlines: Array<{ id: string; chapterNo: number; chapterTitle: string }>
+  createdKnowledgeEntryId?: string
+  polishedChapterNo?: number
+  route?: string
+  message: string
+  nextStep: string
+}
+
 export interface QualityRiskSummary {
   reviewScore?: number
+  polishedReviewScore?: number
+  reviewChapterNo?: number
+  currentChapterNo?: number
+  currentChapterReviewed?: boolean
+  hasPolishedReview?: boolean
   experienceScore?: number
+  experienceChapterNo?: number
   tensionScore?: number
+  tensionChapterNo?: number
+  tensionIsCurrentChapter?: boolean
+  scoreScale?: '0-100'
   openForeshadowingCount: number
   needsAttention: boolean
   issues: string[]
@@ -157,7 +207,14 @@ export interface ForeshadowingStatusItem {
 
 export interface StoryHealthSummary {
   activeConflictCount: number
-  activeConflicts: Array<{ title: string; status?: string; detail?: string; chapterNo?: number }>
+  activeConflicts: Array<{
+    title: string
+    status?: string
+    detail?: string
+    chapterNo?: number
+    source?: 'temporal' | 'event_log' | 'outline'
+    eventType?: string
+  }>
   openForeshadowing: ForeshadowingStatusItem[]
   resolvedForeshadowingCount: number
   abandonedForeshadowingCount: number

@@ -101,6 +101,7 @@ promptService.registerTemplate('experience_evaluate', `
 
 请只返回 JSON：
 {
+  All score fields must be integers from 0 to 100. Do not use a 0-10 scale.
   "overallScore": 0,
   "coolPointScore": 0,
   "conflictScore": 0,

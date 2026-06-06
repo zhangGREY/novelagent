@@ -2,6 +2,42 @@
 import { orchestrator } from '../services/NovelOrchestrator'
 import { chapterRepository } from '../repositories/ChapterRepository'
 import { reviewRepository } from '../repositories/ReviewRepository'
+import { reviewGenerator } from '../services/ReviewGenerator'
+import { prisma } from '../lib/prisma'
+
+function parseJson(value: any, fallback: any = null) {
+  if (!value) return fallback
+  if (typeof value !== 'string') return value
+  try {
+    return JSON.parse(value)
+  } catch {
+    return fallback
+  }
+}
+
+function toReviewDto(review: any) {
+  if (!review) return null
+  return {
+    id: review.id,
+    chapterId: review.chapterId,
+    overallScore: review.overallScore,
+    checks: {
+      characterConsistency: parseJson(review.characterConsistency),
+      worldConsistency: parseJson(review.worldConsistency),
+      plotLogic: parseJson(review.plotLogic),
+      rhythm: parseJson(review.rhythm),
+      conflictStrength: parseJson(review.conflictStrength),
+      sellingPointScore: parseJson(review.sellingPointScore),
+      foreshadowing: parseJson(review.foreshadowing),
+      endingHook: parseJson(review.endingHook),
+    },
+    problems: parseJson(review.problems, []),
+    suggestions: parseJson(review.suggestions, []),
+    rewriteFocus: parseJson(review.rewriteFocus, []),
+    reviewTarget: 'original',
+    createdAt: review.createdAt?.toISOString?.() || review.createdAt,
+  }
+}
 
 export async function chapterRoutes(server: FastifyInstance) {
   server.post('/projects/:id/chapters/generate', async (request) => {
@@ -28,12 +64,46 @@ export async function chapterRoutes(server: FastifyInstance) {
     return { success: true, data: chapter }
   })
 
+  server.get('/projects/:id/chapters/:chapterNo/review-state', async (request) => {
+    const { id, chapterNo } = request.params as { id: string; chapterNo: string }
+    const no = parseInt(chapterNo)
+    const chapter = await chapterRepository.findByProjectAndNo(id, no)
+    const originalReview = chapter ? await reviewRepository.findByChapterId(chapter.id) : null
+    const polishedLogs = await prisma.aiGenerationLog.findMany({
+      where: {
+        projectId: id,
+        stage: { in: ['review_polished', 'review_polished_v25'] },
+        success: true,
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    })
+    const polishedReview = polishedLogs
+      .map((log) => parseJson(log.parsedResult))
+      .find((data) => data && Number(data.chapterNo) === no && data.reviewTarget === 'polished') || null
+    return {
+      success: true,
+      data: {
+        chapterNo: no,
+        originalReview: toReviewDto(originalReview),
+        polishedReview,
+      },
+    }
+  })
+
   server.post('/projects/:id/chapters/:chapterNo/review', async (request) => {
     const { id, chapterNo } = request.params as { id: string; chapterNo: string }
     const no = parseInt(chapterNo)
     await orchestrator.reviewChapter(id, no)
     const chapter = await chapterRepository.findByProjectAndNo(id, no)
     const review = chapter ? await reviewRepository.findByChapterId(chapter.id) : null
+    return { success: true, data: { reviewed: true, review } }
+  })
+
+  server.post('/projects/:id/chapters/:chapterNo/review-polished', async (request) => {
+    const { id, chapterNo } = request.params as { id: string; chapterNo: string }
+    const no = parseInt(chapterNo)
+    const review = await reviewGenerator.reviewPolished(id, no)
     return { success: true, data: { reviewed: true, review } }
   })
 
@@ -49,6 +119,27 @@ export async function chapterRoutes(server: FastifyInstance) {
     const { id, chapterNo } = request.params as { id: string; chapterNo: string }
     const no = parseInt(chapterNo)
     const result = await orchestrator.acceptChapter(id, no)
+    return { success: true, data: result }
+  })
+
+  server.post('/projects/:id/chapters/:chapterNo/accept-original', async (request) => {
+    const { id, chapterNo } = request.params as { id: string; chapterNo: string }
+    const no = parseInt(chapterNo)
+    const result = await orchestrator.acceptOriginalChapter(id, no)
+    return { success: true, data: result }
+  })
+
+  server.post('/projects/:id/chapters/:chapterNo/use-original-final', async (request) => {
+    const { id, chapterNo } = request.params as { id: string; chapterNo: string }
+    const no = parseInt(chapterNo)
+    const result = await orchestrator.useOriginalAsFinal(id, no)
+    return { success: true, data: result }
+  })
+
+  server.post('/projects/:id/chapters/:chapterNo/repolish-historical', async (request) => {
+    const { id, chapterNo } = request.params as { id: string; chapterNo: string }
+    const no = parseInt(chapterNo)
+    const result = await orchestrator.repolishHistoricalChapter(id, no)
     return { success: true, data: result }
   })
 }

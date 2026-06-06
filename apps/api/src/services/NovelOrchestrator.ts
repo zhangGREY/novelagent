@@ -1,4 +1,4 @@
-import { conceptGenerator } from './ConceptGenerator'
+﻿import { conceptGenerator } from './ConceptGenerator'
 import { settingGenerator } from './SettingGenerator'
 import { characterGenerator } from './CharacterGenerator'
 import { outlineGenerator } from './OutlineGenerator'
@@ -107,18 +107,11 @@ export class NovelOrchestrator {
   async polishChapter(projectId: string, chapterNo: number) {
     const project = await projectRepository.findById(projectId)
     if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
-    ProjectStateGuard.assertProjectInStatus(project, ['CHAPTER_REVIEWED'], 'polishChapter')
+    ProjectStateGuard.assertProjectInStatus(project, ['CHAPTER_REVIEWED', 'CHAPTER_POLISHED'], 'polishChapter')
     try { return await polishGenerator.generate(projectId, chapterNo) } catch (e) { await this.preserveRecoverableStatus(projectId); throw e }
   }
 
- async acceptChapter(projectId: string, chapterNo: number) {
-   const project = await projectRepository.findById(projectId)
-   if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
-   ProjectStateGuard.assertProjectInStatus(project, ['CHAPTER_POLISHED'], 'acceptChapter')
-   const chapter = await chapterRepository.findByProjectAndNo(projectId, chapterNo)
-   if (chapter?.polishedContent) {
-     await chapterRepository.update(projectId, chapterNo, { finalContent: chapter.polishedContent, status: 'FINAL' })
-   }
+ private async runAcceptedChapterPostProcess(projectId: string, chapterNo: number) {
    await projectRepository.updateStatus(projectId, 'CHAPTER_POST_PROCESSING', 'CHAPTER_POST_PROCESSING')
    let pipelineResult: any = null
    try {
@@ -151,6 +144,65 @@ export class NovelOrchestrator {
    return { pipelineResult }
  }
 
+ async acceptChapter(projectId: string, chapterNo: number) {
+   const project = await projectRepository.findById(projectId)
+   if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
+   ProjectStateGuard.assertProjectInStatus(project, ['CHAPTER_POLISHED'], 'acceptChapter')
+   const chapter = await chapterRepository.findByProjectAndNo(projectId, chapterNo)
+   if (chapter?.polishedContent) {
+     await chapterRepository.update(projectId, chapterNo, { finalContent: chapter.polishedContent, status: 'FINAL' })
+   }
+   return this.runAcceptedChapterPostProcess(projectId, chapterNo)
+ }
+
+ async acceptOriginalChapter(projectId: string, chapterNo: number) {
+   const project = await projectRepository.findById(projectId)
+   if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
+   ProjectStateGuard.assertProjectInStatus(project, ['CHAPTER_REVIEWED', 'CHAPTER_POLISHED'], 'acceptOriginalChapter')
+   const chapter = await chapterRepository.findByProjectAndNo(projectId, chapterNo)
+   if (!chapter?.content) throw new AppError(ErrorCode.VALIDATION_ERROR, 'No original content, cannot accept directly')
+   await chapterRepository.update(projectId, chapterNo, { finalContent: chapter.content, status: 'FINAL' })
+   return this.runAcceptedChapterPostProcess(projectId, chapterNo)
+ }
+ async useOriginalAsFinal(projectId: string, chapterNo: number) {
+   const chapter = await chapterRepository.findByProjectAndNo(projectId, chapterNo)
+   if (!chapter?.content) throw new AppError(ErrorCode.VALIDATION_ERROR, 'No original content, cannot switch final draft')
+   await chapterRepository.update(projectId, chapterNo, { finalContent: chapter.content, status: 'FINAL' })
+   await chapterVersionService.createVersion({
+     projectId,
+     chapterId: chapter.id,
+     chapterNo,
+     versionType: 'RESTORED',
+     title: chapter.title,
+     content: chapter.content,
+     changeReason: 'Switched to original as final because polished review scored lower',
+     source: 'use_original_final',
+   })
+   return chapterRepository.findByProjectAndNo(projectId, chapterNo)
+ }
+ async repolishHistoricalChapter(projectId: string, chapterNo: number) {
+   const chapter = await chapterRepository.findByProjectAndNo(projectId, chapterNo)
+   if (!chapter?.content) throw new AppError(ErrorCode.VALIDATION_ERROR, 'No original content for re-polish')
+   const wasFinal = chapter.status === 'FINAL' || Boolean(chapter.finalContent)
+   if (!chapter.polishedContent && !wasFinal) {
+     throw new AppError(ErrorCode.VALIDATION_ERROR, 'Only accepted historical chapters can be re-polished')
+   }
+   const result = await polishGenerator.generate(projectId, chapterNo)
+   if (wasFinal) {
+     await chapterRepository.update(projectId, chapterNo, { status: 'FINAL' })
+   }
+   await chapterVersionService.createVersion({
+     projectId,
+     chapterId: chapter.id,
+     chapterNo,
+     versionType: 'POLISHED',
+     title: chapter.title,
+     content: (result as any)?.polishedContent || '',
+     changeReason: 'Re-polished historical chapter',
+     source: 'repolish_historical',
+   })
+   return result
+ }
   async generateNextChapter(projectId: string, options: { autoReviewAndPolish?: boolean } = {}) {
     const project = await projectRepository.findById(projectId)
     if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
@@ -183,10 +235,10 @@ export class NovelOrchestrator {
         projectInfo: ctx.projectInfo || (ctx.project?.genre + '/' + ctx.project?.style),
         selectedConcept: JSON.stringify(ctx.selectedConcept),
         temporalState: JSON.stringify(ctx.temporalState),
-        latestSnapshotSection: ctx.latestSnapshot ? '【最近快照】\n' + JSON.stringify(ctx.latestSnapshot) : '',
+        latestSnapshotSection: ctx.latestSnapshot ? '銆愭渶杩戝揩鐓с€慭n' + JSON.stringify(ctx.latestSnapshot) : '',
         recentChapterSummaries: JSON.stringify(ctx.recentChapterSummaries || ctx.recentSummaries),
         importantEvents: JSON.stringify(ctx.importantEvents),
-        relatedEventsSection: (ctx.relatedEvents && ctx.relatedEvents.length > 0) ? '【关联事件】\n' + JSON.stringify(ctx.relatedEvents) : '',
+        relatedEventsSection: (ctx.relatedEvents && ctx.relatedEvents.length > 0) ? '銆愬叧鑱斾簨浠躲€慭n' + JSON.stringify(ctx.relatedEvents) : '',
         characterStates: JSON.stringify(ctx.characterStates || ctx.latestCharacterStates),
         activeForeshadowing: JSON.stringify(ctx.activeForeshadowing || ctx.openForeshadowing),
         currentOutline: JSON.stringify(ctx.currentOutline),
@@ -224,7 +276,7 @@ export class NovelOrchestrator {
         throw new AppError(ErrorCode.LLM_JSON_PARSE_FAILED, 'Continuation chapter output parse failed')
       }
       const data = parsed.parsed as any
-      const chapter = await chapterRepository.create({ projectId, chapterNo: nextChapterNo, title: data.title || ('第' + nextChapterNo + '章'), content: data.content || '', wordCount: data.wordCount || 0, rawResponse: result.rawText, status: 'CHAPTER_GENERATED' })
+      const chapter = await chapterRepository.create({ projectId, chapterNo: nextChapterNo, title: data.title || ('Chapter ' + nextChapterNo), content: data.content || '', wordCount: data.wordCount || 0, rawResponse: result.rawText, status: 'CHAPTER_GENERATED' })
       await chapterVersionService.createVersion({
         projectId,
         chapterId: chapter.id,

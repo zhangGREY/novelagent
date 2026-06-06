@@ -5,6 +5,7 @@ import type { ReactNode } from "react"
 import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
 import { api, apiFetch } from "@/lib/api"
+import { cleanText } from "@/lib/display"
 import type { DashboardDto, DashboardRisk, NextBestAction, Project } from "@/lib/types"
 
 const STATUS_LABEL: Record<string, string> = {
@@ -49,8 +50,25 @@ const ACTION_LABELS: Record<string, string> = {
   RECOVER_WORKFLOW_STATE: "恢复流程状态",
 }
 
+const DIAGNOSTIC_TABS = [
+  { key: "status", title: "状态总览", desc: "项目、章节、记忆、场景状态", href: "status" },
+  { key: "outline", title: "大纲进度", desc: "30章阶段、缺冲突/伏笔/钩子", href: "outline" },
+  { key: "quality", title: "质量风险", desc: "自检分、经验分、张力趋势", href: "quality" },
+  { key: "story", title: "故事线健康", desc: "冲突、伏笔、钩子追踪", href: "story" },
+  { key: "memory", title: "记忆写入", desc: "摘要、事件、人物状态、时间态", href: "memory" },
+  { key: "scene", title: "场景生成", desc: "场景计划、校验、修复、合成", href: "scene" },
+  { key: "logs", title: "模型日志", desc: "prompt、原始返回、解析结果", href: "logs" },
+  { key: "versions", title: "版本快照", desc: "章节版本、状态快照、恢复记录", href: "versions" },
+  { key: "knowledge", title: "知识建议", desc: "规则、设定、阶段目标补充", href: "knowledge" },
+]
+
 function statusLabel(status?: string) {
   return status ? STATUS_LABEL[status] || status : "未生成"
+}
+
+function formatDate(value?: string) {
+  if (!value) return "未记录"
+  return new Date(value).toLocaleString("zh-CN", { hour12: false })
 }
 
 function riskClass(level: DashboardRisk["level"]) {
@@ -59,21 +77,20 @@ function riskClass(level: DashboardRisk["level"]) {
   return "border-sky-400/35 bg-sky-400/10 text-sky-100"
 }
 
-function formatDate(value?: string) {
-  if (!value) return "未记录"
-  return new Date(value).toLocaleString("zh-CN", { hour12: false })
-}
-
-function Panel(props: { title: string; subtitle?: string; children: ReactNode; className?: string }) {
-  return (
-    <section className={"rounded-lg border border-slate-800 bg-slate-950/70 p-5 " + (props.className || "")}>
-      <div className="mb-4">
-        <h2 className="text-base font-semibold text-slate-100">{props.title}</h2>
-        {props.subtitle && <p className="mt-1 text-sm text-slate-400">{props.subtitle}</p>}
+function Card(props: { title: string; subtitle?: string; children: ReactNode; className?: string; href?: string; action?: ReactNode }) {
+  const body = (
+    <section className={"rounded-lg border border-slate-800 bg-slate-950/70 p-5 " + (props.href ? "transition hover:border-indigo-400/70 hover:bg-slate-900/70" : "") + " " + (props.className || "")}>
+      <div className="mb-4 flex items-start justify-between gap-4">
+        <div>
+          <h2 className="text-base font-semibold text-slate-100">{props.title}</h2>
+          {props.subtitle && <p className="mt-1 text-sm leading-6 text-slate-400">{props.subtitle}</p>}
+        </div>
+        {props.action}
       </div>
       {props.children}
     </section>
   )
+  return props.href ? <Link href={props.href} className="block">{body}</Link> : body
 }
 
 function Metric(props: { label: string; value: string | number; hint?: string }) {
@@ -105,6 +122,10 @@ function OutlineSignal(props: { label: string; value?: string }) {
   )
 }
 
+function diagnosticsHref(projectId: string, tab: string) {
+  return `/projects/${projectId}/diagnostics?tab=${tab}`
+}
+
 export default function ProjectDashboardPage() {
   const params = useParams()
   const router = useRouter()
@@ -129,9 +150,7 @@ export default function ProjectDashboardPage() {
     }
   }, [id])
 
-  useEffect(() => {
-    load()
-  }, [load])
+  useEffect(() => { load() }, [load])
 
   const canUseModel = Boolean(dashboard?.model.ready)
 
@@ -178,7 +197,7 @@ export default function ProjectDashboardPage() {
       case "GENERATE_CONCEPTS":
         return runAction(action.label, () => apiFetch("/projects/" + id + "/concepts/generate", { method: "POST" }))
       case "SELECT_CONCEPT":
-        setError("请在下方创意方案中选择一个方向。")
+        router.push(`/projects/${id}/concepts`)
         return
       case "GENERATE_SETTING":
         return runAction(action.label, () => apiFetch("/projects/" + id + "/settings/generate", { method: "POST" }))
@@ -208,15 +227,7 @@ export default function ProjectDashboardPage() {
   }
 
   const progressStops = useMemo(
-    () => [
-      { label: "开局", max: 10 },
-      { label: "初期成长", max: 50 },
-      { label: "世界扩大", max: 100 },
-      { label: "中段推进", max: 200 },
-      { label: "中后段", max: 300 },
-      { label: "后期升级", max: 450 },
-      { label: "完结收束", max: 500 },
-    ],
+    () => ["开局", "初期成长", "世界扩大", "中段推进", "中后段", "后期升级", "完结收束"],
     [],
   )
 
@@ -248,8 +259,9 @@ export default function ProjectDashboardPage() {
   }
 
   const primaryDisabled = busyAction !== "" || !dashboard.nextAction.enabled || (!canUseModel && dashboard.nextAction.type !== "CONFIGURE_MODEL")
-  const projectTitle = dashboard.project.title || "未命名项目"
+  const projectTitle = cleanText(dashboard.project.title, "未命名项目")
   const nextOutline = dashboard.previews.nextOutline
+  const postProcessLabel = dashboard.memoryHealth.postProcessStatus === "FAILED" ? "失败" : dashboard.memoryHealth.postProcessStatus === "READY" ? "正常" : "未生成"
 
   return (
     <main className="min-h-screen bg-slate-950 text-slate-100">
@@ -262,6 +274,7 @@ export default function ProjectDashboardPage() {
               <span className={dashboard.model.ready ? "rounded-full bg-emerald-500/15 px-2 py-1 text-emerald-200" : "rounded-full bg-red-500/15 px-2 py-1 text-red-200"}>
                 {dashboard.model.ready ? "模型可用" : "模型未配置"}
               </span>
+              <span className="rounded-full bg-slate-800 px-2 py-1">当前第 {dashboard.longformProgress.currentChapterNo} 章</span>
             </div>
             <h1 className="mt-2 text-2xl font-semibold tracking-normal">{projectTitle}</h1>
           </div>
@@ -273,36 +286,32 @@ export default function ProjectDashboardPage() {
             >
               {projects.map((project) => (
                 <option key={project.id} value={project.id}>
-                  {(project.title || "未命名项目") + " · " + statusLabel(project.status)}
+                  {cleanText(project.title, "未命名项目") + " | " + statusLabel(project.status)}
                 </option>
               ))}
             </select>
             <Link href="/" className="rounded-md border border-slate-700 px-3 py-2 text-sm text-slate-200 hover:bg-slate-900">新建项目</Link>
             <Link href="/projects" className="rounded-md border border-slate-700 px-3 py-2 text-sm text-slate-200 hover:bg-slate-900">项目列表</Link>
+            <a href={api.exportChaptersUrl(id)} download className="rounded-md border border-emerald-500/50 px-3 py-2 text-sm text-emerald-100 hover:bg-emerald-500/10">下载章节合集</a>
             <Link href="/settings" className="rounded-md bg-slate-100 px-3 py-2 text-sm text-slate-950 hover:bg-white">模型设置</Link>
           </div>
         </div>
       </div>
 
       <div className="mx-auto max-w-7xl px-6 py-6">
-        {error && (
-          <div className="mb-5 rounded-lg border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-100">
-            {error}
-          </div>
-        )}
+        {error && <div className="mb-5 rounded-lg border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-100">{error}</div>}
 
         <div className="grid gap-5 xl:grid-cols-[300px_minmax(0,1fr)_340px]">
-          <Panel title="状态总览" subtitle="这里显示项目、章节、记忆和场景四条状态线。">
-            <StatusRow label="项目流程" value={dashboard.statusMatrix.projectStatusLabel} tone={dashboard.project.status === "FAILED" ? "bad" : "good"} />
+          <Card title="状态总览" subtitle="点击查看流程状态、异常原因和允许动作。" href={diagnosticsHref(id, "status")}>
+            <StatusRow label="项目流程" value={statusLabel(dashboard.project.status)} tone={dashboard.project.status === "FAILED" ? "bad" : "good"} />
             <StatusRow label="当前阶段" value={statusLabel(dashboard.statusMatrix.currentStage)} />
-            <StatusRow label="章节状态" value={dashboard.statusMatrix.currentChapterStatusLabel} />
-            <StatusRow label="记忆写入" value={dashboard.statusMatrix.postProcessStatus} tone={dashboard.statusMatrix.postProcessStatus === "失败" ? "bad" : "good"} />
-            <StatusRow label="长期记忆" value={dashboard.statusMatrix.memoryStatus} />
-            <StatusRow label="场景生成" value={dashboard.statusMatrix.sceneStatus} />
-
+            <StatusRow label="章节状态" value={statusLabel(dashboard.statusMatrix.currentChapterStatus)} />
+            <StatusRow label="记忆写入" value={postProcessLabel} tone={postProcessLabel === "失败" ? "bad" : "good"} />
+            <StatusRow label="长期记忆" value={dashboard.memoryHealth.hasLiveStateCache ? "已建立" : "接受后生成"} />
+            <StatusRow label="场景生成" value={dashboard.sceneSummary.composed ? "已合成" : dashboard.sceneSummary.plannedScenes > 0 ? "进行中" : "未规划"} />
             <div className="mt-5">
               <div className="mb-2 flex items-center justify-between text-sm">
-                <span className="text-slate-400">500 章进度</span>
+                <span className="text-slate-400">500章进度</span>
                 <span className="text-slate-200">{dashboard.longformProgress.completionPercent}%</span>
               </div>
               <div className="h-2 rounded-full bg-slate-800">
@@ -310,15 +319,15 @@ export default function ProjectDashboardPage() {
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
                 {progressStops.map((stop) => (
-                  <span key={stop.label} className={"rounded-full px-3 py-1 text-xs " + (dashboard.longformProgress.currentPhase === stop.label ? "bg-indigo-500 text-white" : "bg-slate-800 text-slate-400")}>
-                    {stop.label}
+                  <span key={stop} className={"rounded-full px-3 py-1 text-xs " + (dashboard.longformProgress.currentPhase === stop ? "bg-indigo-500 text-white" : "bg-slate-800 text-slate-400")}>
+                    {stop}
                   </span>
                 ))}
               </div>
             </div>
-          </Panel>
+          </Card>
 
-          <Panel title="当前章节主操作" subtitle="每次只推进一个关键动作，避免跳过自检、润色和接受。">
+          <Card title="当前章节主操作" subtitle="每次只推进一个关键动作，避免跳过自检、润色和接受。">
             <div className="rounded-lg border border-indigo-500/30 bg-indigo-500/10 p-5">
               <div className="text-sm text-indigo-200">推荐下一步</div>
               <div className="mt-2 text-2xl font-semibold">{dashboard.nextAction.label}</div>
@@ -333,12 +342,8 @@ export default function ProjectDashboardPage() {
                 </button>
                 {dashboard.nextAction.type === "GENERATE_CHAPTER" && (
                   <>
-                    <button onClick={() => generateChapter("normal")} disabled={busyAction !== "" || !canUseModel} className="rounded-md border border-slate-700 px-4 py-2.5 text-sm text-slate-100 hover:bg-slate-900 disabled:text-slate-500">
-                      普通生成
-                    </button>
-                    <button onClick={() => generateChapter("scene")} disabled={busyAction !== "" || !canUseModel} className="rounded-md border border-cyan-500/50 px-4 py-2.5 text-sm text-cyan-100 hover:bg-cyan-500/10 disabled:text-slate-500">
-                      场景级生成
-                    </button>
+                    <button onClick={() => generateChapter("normal")} disabled={busyAction !== "" || !canUseModel} className="rounded-md border border-slate-700 px-4 py-2.5 text-sm text-slate-100 hover:bg-slate-900 disabled:text-slate-500">普通生成</button>
+                    <button onClick={() => generateChapter("scene")} disabled={busyAction !== "" || !canUseModel} className="rounded-md border border-cyan-500/50 px-4 py-2.5 text-sm text-cyan-100 hover:bg-cyan-500/10 disabled:text-slate-500">场景级生成</button>
                   </>
                 )}
                 {dashboard.secondaryActions.map((item) => (
@@ -353,26 +358,22 @@ export default function ProjectDashboardPage() {
               <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-4">
                 <div className="text-sm font-medium text-slate-200">{dashboard.generationMode.label}</div>
                 <div className="mt-2 space-y-2 text-sm text-slate-400">
-                  {dashboard.generationMode.reasons.map((reason) => (
-                    <p key={reason}>{reason}</p>
-                  ))}
+                  {dashboard.generationMode.reasons.map((reason) => <p key={reason}>{reason}</p>)}
                 </div>
               </div>
               <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-4">
                 <div className="text-sm font-medium text-slate-200">当前章节</div>
                 <p className="mt-2 text-sm text-slate-400">
-                  {dashboard.currentChapter ? `第 ${dashboard.currentChapter.chapterNo} 章 · ${dashboard.currentChapter.title}` : "尚未生成章节"}
+                  {dashboard.currentChapter ? `第 ${dashboard.currentChapter.chapterNo} 章 | ${dashboard.currentChapter.title}` : "尚未生成章节"}
                 </p>
                 {dashboard.currentChapter && (
-                  <Link href={`/projects/${id}/chapters/${dashboard.currentChapter.chapterNo}`} className="mt-3 inline-flex rounded-md bg-slate-800 px-3 py-2 text-sm text-slate-100 hover:bg-slate-700">
-                    打开章节详情
-                  </Link>
+                  <Link href={`/projects/${id}/chapters/${dashboard.currentChapter.chapterNo}`} className="mt-3 inline-flex rounded-md bg-slate-800 px-3 py-2 text-sm text-slate-100 hover:bg-slate-700">打开章节详情</Link>
                 )}
               </div>
             </div>
-          </Panel>
+          </Card>
 
-          <Panel title="质量与风险" subtitle="影响能否继续长篇推进的信号会显示在这里。">
+          <Card title="质量风险" subtitle="点击查看自检、经验评分、张力和风险明细。" href={diagnosticsHref(id, "quality")}>
             <div className="grid grid-cols-2 gap-3">
               <Metric label="自检分" value={dashboard.qualityRisk.reviewScore ?? "未自检"} />
               <Metric label="经验分" value={dashboard.qualityRisk.experienceScore ?? "未评估"} />
@@ -383,7 +384,7 @@ export default function ProjectDashboardPage() {
               {dashboard.risks.length === 0 ? (
                 <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-100">暂无高优先级风险，可以继续推进。</div>
               ) : (
-                dashboard.risks.map((risk) => (
+                dashboard.risks.slice(0, 4).map((risk) => (
                   <div key={risk.title} className={"rounded-md border p-3 text-sm " + riskClass(risk.level)}>
                     <div className="font-medium">{risk.title}</div>
                     <div className="mt-1 text-xs leading-5 opacity-90">{risk.description}</div>
@@ -391,38 +392,35 @@ export default function ProjectDashboardPage() {
                 ))
               )}
             </div>
-          </Panel>
+          </Card>
         </div>
 
         <div className="mt-5 grid gap-5 lg:grid-cols-3">
-          <Panel title="大纲进度" subtitle="按每 30 章检查大纲覆盖、正文生成和接受进度。">
+          <Card title="大纲进度" subtitle="点击查看30章阶段、缺项筛选和扩展建议。" href={diagnosticsHref(id, "outline")}>
             <div className="grid grid-cols-3 gap-3">
               <Metric label="已规划" value={dashboard.outlineProgress.plannedChapterCount} />
               <Metric label="已生成" value={dashboard.outlineProgress.generatedChapterCount} />
               <Metric label="已接受" value={dashboard.outlineProgress.acceptedChapterCount} />
             </div>
             <div className="mt-4 space-y-3">
-              {dashboard.outlineProgress.stages.map((stage) => (
+              {dashboard.outlineProgress.stages.slice(0, 3).map((stage) => (
                 <div key={stage.startChapterNo} className="rounded-md border border-slate-800 bg-slate-900/70 p-3">
                   <div className="flex items-center justify-between text-sm">
-                    <span className="font-medium text-slate-100">{stage.startChapterNo}-{stage.endChapterNo} 章</span>
-                    <span className={stage.complete ? "text-emerald-300" : "text-amber-300"}>{stage.plannedCount}/30 已规划</span>
+                    <span className="font-medium text-slate-100">第 {stage.startChapterNo}-{stage.endChapterNo} 章</span>
+                    <span className={stage.complete ? "text-emerald-300" : "text-amber-300"}>{stage.plannedCount}/30</span>
                   </div>
                   <div className="mt-2 h-1.5 rounded-full bg-slate-800">
-                    <div className="h-1.5 rounded-full bg-indigo-500" style={{ width: Math.min(100, Math.round(stage.plannedCount / 30 * 100)) + "%" }} />
+                    <div className="h-1.5 rounded-full bg-indigo-500" style={{ width: Math.min(100, Math.round((stage.plannedCount / 30) * 100)) + "%" }} />
                   </div>
-                  <div className="mt-2 text-xs text-slate-500">正文 {stage.generatedCount} 章，已接受 {stage.acceptedCount} 章，缺大纲 {stage.missingOutlineCount} 章</div>
                 </div>
               ))}
             </div>
             {!dashboard.outlineProgress.nextOutlineReady && (
-              <div className="mt-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-100">
-                第 {dashboard.outlineProgress.nextChapterNo} 章还没有大纲，请先扩展后续大纲。
-              </div>
+              <div className="mt-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-100">第 {dashboard.outlineProgress.nextChapterNo} 章缺少大纲。</div>
             )}
-          </Panel>
+          </Card>
 
-          <Panel title="故事线健康" subtitle="检查冲突、伏笔、钩子是否还能支撑后续章节。">
+          <Card title="故事线健康" subtitle="点击查看冲突、伏笔和钩子追踪。" href={diagnosticsHref(id, "story")}>
             <div className="grid grid-cols-3 gap-3">
               <Metric label="活跃冲突" value={dashboard.storyHealth.activeConflictCount} />
               <Metric label="已回收伏笔" value={dashboard.storyHealth.resolvedForeshadowingCount} />
@@ -440,25 +438,9 @@ export default function ProjectDashboardPage() {
                 <div>缺钩子：{dashboard.storyHealth.recentMissingHookCount}</div>
               </div>
             </div>
-            <div className="mt-4 space-y-2">
-              <div className="text-sm font-medium text-slate-200">开放伏笔</div>
-              {dashboard.storyHealth.openForeshadowing.length === 0 ? (
-                <p className="rounded-md border border-slate-800 bg-slate-900/70 p-3 text-sm text-slate-500">接受章节后会在这里追踪未回收伏笔。</p>
-              ) : (
-                dashboard.storyHealth.openForeshadowing.slice(0, 5).map((item) => (
-                  <div key={item.id} className="rounded-md border border-slate-800 bg-slate-900/70 p-3 text-sm">
-                    <div className="text-slate-100">{item.content}</div>
-                    <div className="mt-1 text-xs text-slate-500">
-                      埋设：第 {item.createdChapterNo} 章 · 重要度 {item.importance}
-                      {item.expectedResolveChapterNo ? ` · 预计第 ${item.expectedResolveChapterNo} 章回收` : ""}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </Panel>
+          </Card>
 
-          <Panel title="记忆写入状态" subtitle="接受章节后，长期记忆会成为后续生成上下文。">
+          <Card title="记忆写入" subtitle="点击查看摘要、事件、人物状态、伏笔和时间态。" href={diagnosticsHref(id, "memory")}>
             <div className="grid grid-cols-2 gap-3">
               <Metric label="章节摘要" value={dashboard.memoryHealth.summaryCount} />
               <Metric label="故事事件" value={dashboard.memoryHealth.eventCount} />
@@ -470,22 +452,15 @@ export default function ProjectDashboardPage() {
             <p className="mt-4 rounded-md border border-slate-800 bg-slate-900/70 p-3 text-sm text-slate-400">
               {dashboard.memoryHealth.emptyReason || "长期记忆已可用于后续章节上下文。"}
             </p>
-            <div className="mt-4 grid gap-2 text-sm">
-              <Link href="/knowledge" className="rounded-md border border-slate-800 bg-slate-900 px-3 py-2 text-slate-200 hover:bg-slate-800">知识库：世界设定、人物设定、写作规则</Link>
-              <Link href={`/projects/${id}/outline`} className="rounded-md border border-slate-800 bg-slate-900 px-3 py-2 text-slate-200 hover:bg-slate-800">大纲编辑：冲突、伏笔、钩子</Link>
-              {dashboard.currentChapter && (
-                <Link href={`/projects/${id}/chapters/${dashboard.currentChapter.chapterNo}`} className="rounded-md border border-slate-800 bg-slate-900 px-3 py-2 text-slate-200 hover:bg-slate-800">章节详情：正文、自检、场景、版本</Link>
-              )}
-            </div>
-          </Panel>
+          </Card>
         </div>
 
         <div className="mt-5 grid gap-5 lg:grid-cols-3">
-          <Panel title="下一章大纲" subtitle="生成正文前先确认目标、事件、冲突、伏笔和钩子。">
+          <Card title="下一章大纲" subtitle="生成正文前确认目标、事件、冲突、伏笔和钩子。" href={`/projects/${id}/outline`}>
             {nextOutline ? (
               <div className="space-y-3">
                 <div className="rounded-md border border-slate-800 bg-slate-900/70 p-3">
-                  <div className="font-medium text-slate-100">第 {nextOutline.chapterNo} 章 · {nextOutline.chapterTitle}</div>
+                  <div className="font-medium text-slate-100">第 {nextOutline.chapterNo} 章 | {nextOutline.chapterTitle}</div>
                   <p className="mt-2 text-sm leading-6 text-slate-400">{nextOutline.chapterGoal || "未填写章节目标"}</p>
                 </div>
                 <OutlineSignal label="主要事件" value={nextOutline.mainEvent} />
@@ -496,32 +471,20 @@ export default function ProjectDashboardPage() {
             ) : (
               <p className="rounded-md border border-slate-800 bg-slate-900/70 p-3 text-sm text-slate-500">下一章还没有大纲。扩展后续大纲后，这里会显示章节目标、冲突、伏笔和钩子。</p>
             )}
-          </Panel>
+          </Card>
 
-          <Panel title="设定与人物" subtitle="生成章节前用于确认基础材料。">
-            {dashboard.previews.worldSetting ? (
-              <div className="rounded-md border border-slate-800 bg-slate-900/70 p-3">
-                <div className="text-sm font-medium text-slate-100">世界观</div>
-                <p className="mt-2 line-clamp-4 text-sm leading-6 text-slate-400">{dashboard.previews.worldSetting.worldview}</p>
-              </div>
-            ) : (
-              <p className="rounded-md border border-slate-800 bg-slate-900/70 p-3 text-sm text-slate-500">生成世界观后会展示核心规则。</p>
-            )}
-            <div className="mt-4 space-y-2">
-              {dashboard.previews.characters.length === 0 ? (
-                <p className="rounded-md border border-slate-800 bg-slate-900/70 p-3 text-sm text-slate-500">生成人物后会展示主角和关键角色。</p>
-              ) : (
-                dashboard.previews.characters.map((character) => (
-                  <div key={character.id} className="rounded-md border border-slate-800 bg-slate-900/70 p-3">
-                    <div className="text-sm font-medium text-slate-100">{character.name} · {character.role}</div>
-                    {character.goal && <p className="mt-1 text-xs text-slate-500">{character.goal}</p>}
-                  </div>
-                ))
-              )}
+          <Card title="诊断入口" subtitle="每个板块都可以进入详情，定位问题并处理。">
+            <div className="grid gap-2">
+              {DIAGNOSTIC_TABS.map((tab) => (
+                <Link key={tab.key} href={diagnosticsHref(id, tab.href)} className="rounded-md border border-slate-800 bg-slate-900 px-3 py-2 hover:bg-slate-800">
+                  <div className="text-sm font-medium text-slate-100">{tab.title}</div>
+                  <div className="mt-1 text-xs text-slate-500">{tab.desc}</div>
+                </Link>
+              ))}
             </div>
-          </Panel>
+          </Card>
 
-          <Panel title="最近 AI 日志" subtitle="失败和耗时会保留在这里，便于排查模型输出。">
+          <Card title="最近 AI 日志" subtitle="点击查看 prompt、原始返回和解析结果。" href={diagnosticsHref(id, "logs")}>
             {dashboard.previews.latestLogs.length === 0 ? (
               <p className="text-sm text-slate-500">暂无生成日志。</p>
             ) : (
@@ -537,7 +500,7 @@ export default function ProjectDashboardPage() {
                 ))}
               </div>
             )}
-          </Panel>
+          </Card>
         </div>
       </div>
     </main>

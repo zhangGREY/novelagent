@@ -3,6 +3,7 @@
 import type { ScenePlan, SceneDraft, SceneLoopRun, ChapterComposition } from "./types"
 import type { DashboardDto } from "./types"
 import type { WorkflowRecovery } from "./types"
+import type { ApplyRiskSuggestionResult, RiskSuggestion } from "./types"
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api'
 
@@ -31,7 +32,11 @@ export const api = {
   createProject: (input: any) => apiFetch<Project>('/projects', { method: 'POST', body: JSON.stringify(input) }),
   getProject: (id: string) => apiFetch<any>('/projects/' + id),
   getProjectDashboard: (id: string) => apiFetch<DashboardDto>('/projects/' + id + '/dashboard'),
+  getRiskSuggestions: (id: string) => apiFetch<RiskSuggestion[]>('/projects/' + id + '/risk-suggestions'),
+  applyRiskSuggestion: (id: string, suggestionId: string) =>
+    apiFetch<ApplyRiskSuggestionResult>('/projects/' + id + '/risk-suggestions/' + encodeURIComponent(suggestionId) + '/apply', { method: 'POST' }),
   listProjects: () => apiFetch<any[]>('/projects'),
+  exportChaptersUrl: (id: string) => API_BASE + '/projects/' + id + '/export/chapters',
   updateProject: (id: string, input: any) => apiFetch<Project>('/projects/' + id, { method: 'PATCH', body: JSON.stringify(input) }),
   recoverWorkflowState: (id: string) => apiFetch<WorkflowRecovery>('/projects/' + id + '/recover-workflow-state', { method: 'POST' }),
   getConstraints: (id: string) => apiFetch<Constraint[]>('/projects/' + id + '/constraints'),
@@ -41,6 +46,14 @@ export const api = {
   saveLLMSettings: (input: UpdateLLMSettingsInput) => apiFetch<LLMSettingsDto>('/llm-settings', { method: 'PUT', body: JSON.stringify(input) }),
   testLLMSettings: (input?: UpdateLLMSettingsInput) => apiFetch<LLMSettingsTestResult>('/llm-settings/test', { method: 'POST', body: JSON.stringify(input || {}) }),
   getChapters: (id: string) => apiFetch<any[]>('/projects/' + id + '/chapters'),
+  getChapterReviewState: (id: string, chapterNo: number) =>
+    apiFetch<any>('/projects/' + id + '/chapters/' + chapterNo + '/review-state'),
+  reviewPolishedChapter: (id: string, chapterNo: number) =>
+    apiFetch<any>('/projects/' + id + '/chapters/' + chapterNo + '/review-polished', { method: 'POST' }),
+  useOriginalFinal: (id: string, chapterNo: number) =>
+    apiFetch<any>('/projects/' + id + '/chapters/' + chapterNo + '/use-original-final', { method: 'POST' }),
+  repolishHistorical: (id: string, chapterNo: number) =>
+    apiFetch<any>('/projects/' + id + '/chapters/' + chapterNo + '/repolish-historical', { method: 'POST' }),
   extendOutlines: (id: string, input?: { startChapterNo?: number; count?: number }) =>
     apiFetch<any[]>('/projects/' + id + '/outlines/extend', { method: 'POST', body: JSON.stringify(input || { count: 30 }) }),
   // V1.5 continuation APIs

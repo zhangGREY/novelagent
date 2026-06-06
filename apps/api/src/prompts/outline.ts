@@ -1,6 +1,6 @@
 import { promptService } from '../services/PromptService'
 
-promptService.registerTemplate('outline', `你是商业网文长篇大纲策划。请基于项目、创意、世界观、人物卡，生成前 30 章大纲。
+promptService.registerTemplate('outline', `你是商业网文长篇大纲策划。请基于项目、创意、世界观、人物卡，生成从第 {{startChapterNo}} 章开始的连续 {{count}} 章大纲。
 
 项目：
 {{project}}
@@ -17,21 +17,23 @@ promptService.registerTemplate('outline', `你是商业网文长篇大纲策划�
 用户约束：
 {{constraints}}
 
-要求：
-1. 生成前 30 章，chapterNo 必须从 1 到 30 连续递增。
-2. 每章都要有明确 mainEvent、conflict、foreshadowing、hook。
-3. 每章结尾尽量有钩子，用于驱动下一章。
-4. 前 3 章必须完成开篇吸引、压迫、觉醒或关键转折。
-5. 前 10 章必须形成明确爽点和主线方向。
-6. 不要平铺直叙，冲突和信息量要逐步升级。
-7. 输出合法 JSON，不要输出 Markdown。
-8. 每章的 mainEvent、conflict、foreshadowing、hook 字段尽量不超过 80 字。
+硬性要求：
+1. 必须返回 exactly {{count}} 条 outlines，不能少于 {{count}} 条。
+2. chapterNo 必须从 {{startChapterNo}} 开始，连续递增，不允许跳章、重章。
+3. 每章都必须有 chapterTitle、chapterGoal、mainEvent、conflict、characterChange、foreshadowing、hook、expectedWordCount。
+4. 每章必须有明确冲突和结尾钩子，钩子要驱动下一章。
+5. 前 3 章完成开篇吸引、压迫、觉醒或关键转折。
+6. 前 10 章形成明确爽点和主线方向。
+7. 不要平铺直叙，冲突和信息量要逐步升级。
+8. mainEvent、conflict、foreshadowing、hook 字段尽量不超过 80 字。
+9. 只输出合法 JSON，不要输出 Markdown，不要输出解释。
 
+返回格式：
 {
   "outlines": [
     {
       "volumeNo": 1,
-      "chapterNo": 1,
+      "chapterNo": {{startChapterNo}},
       "chapterTitle": "章节标题",
       "chapterGoal": "章节目标",
       "mainEvent": "主要事件",

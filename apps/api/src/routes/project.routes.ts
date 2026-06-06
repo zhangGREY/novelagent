@@ -3,6 +3,51 @@ import { projectService } from '../services/ProjectService'
 import { CreateProjectInput, UpdateProjectInput } from '@novel-agent/shared'
 import { AppError, ErrorCode } from '../utils/errors'
 import { dashboardService } from '../services/DashboardService'
+import { riskSuggestionService } from '../services/RiskSuggestionService'
+
+function exportFileName(title?: string | null) {
+  const safeTitle = (title || 'novel')
+    .replace(/[\\/:*?"<>|]/g, '_')
+    .replace(/\s+/g, '_')
+    .slice(0, 80)
+  return safeTitle + '_chapters.txt'
+}
+
+function chapterContent(chapter: any) {
+  return chapter.finalContent || chapter.polishedContent || chapter.content || ''
+}
+
+function buildChaptersText(project: any) {
+  const chapters = (project.chapters || [])
+    .filter((chapter: any) => chapterContent(chapter).trim())
+    .sort((a: any, b: any) => a.chapterNo - b.chapterNo)
+
+  const header = [
+    project.title || '未命名项目',
+    '',
+    '导出时间：' + new Date().toLocaleString('zh-CN', { hour12: false }),
+    '章节数量：' + chapters.length,
+    '',
+    '============================================================',
+    '',
+  ].join('\n')
+
+  if (chapters.length === 0) {
+    return header + '暂无可导出的章节正文。\n'
+  }
+
+  return header + chapters.map((chapter: any) => {
+    const title = chapter.title ? ' · ' + chapter.title : ''
+    return [
+      '第 ' + chapter.chapterNo + ' 章' + title,
+      '',
+      chapterContent(chapter).trim(),
+      '',
+      '------------------------------------------------------------',
+      '',
+    ].join('\n')
+  }).join('\n')
+}
 
 export async function projectRoutes(server: FastifyInstance) {
   server.post('/projects', async (request, reply) => {
@@ -25,10 +70,33 @@ export async function projectRoutes(server: FastifyInstance) {
     return { success: true, data: dashboard }
   })
 
+  server.get('/projects/:id/risk-suggestions', async (request) => {
+    const { id } = request.params as { id: string }
+    const suggestions = await riskSuggestionService.list(id)
+    return { success: true, data: suggestions }
+  })
+
+  server.post('/projects/:id/risk-suggestions/:suggestionId/apply', async (request) => {
+    const { id, suggestionId } = request.params as { id: string; suggestionId: string }
+    const result = await riskSuggestionService.apply(id, suggestionId)
+    return { success: true, data: result }
+  })
+
   server.post('/projects/:id/recover-workflow-state', async (request) => {
     const { id } = request.params as { id: string }
     const result = await projectService.recoverWorkflowState(id)
     return { success: true, data: result }
+  })
+
+  server.get('/projects/:id/export/chapters', async (request, reply) => {
+    const { id } = request.params as { id: string }
+    const project = await projectService.getProject(id)
+    const fileName = exportFileName(project.title)
+    const content = buildChaptersText(project)
+    reply
+      .header('Content-Type', 'text/plain; charset=utf-8')
+      .header('Content-Disposition', "attachment; filename*=UTF-8''" + encodeURIComponent(fileName))
+      .send(Buffer.from('\ufeff' + content, 'utf8'))
   })
 
   server.get('/projects/:id', async (request) => {

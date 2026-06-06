@@ -1,6 +1,6 @@
 import { promptService } from '../services/PromptService'
 
-promptService.registerTemplate('outline_extend', `你是长篇网文大纲续写策划。请基于已有项目资料、最近章节记忆和现有大纲，继续生成后续 {{count}} 章大纲。
+promptService.registerTemplate('outline_extend', `你是长篇网文大纲续写策划。请基于已有项目资料、最近章节记忆和现有大纲，继续生成后续大纲。
 
 项目：
 {{project}}
@@ -25,14 +25,17 @@ promptService.registerTemplate('outline_extend', `你是长篇网文大纲续写
 
 请从第 {{startChapterNo}} 章开始，连续生成 {{count}} 章。
 
-要求：
-1. chapterNo 必须从 {{startChapterNo}} 开始连续递增。
-2. 每章必须包含 mainEvent、conflict、foreshadowing、hook。
-3. 冲突要逐步升级，不要平铺直叙。
-4. 伏笔要兼顾新埋设和旧伏笔回收安排。
-5. 钩子要服务下一章生成。
-6. 输出合法 JSON，不要输出 Markdown。
+硬性要求：
+1. 必须返回 exactly {{count}} 条 outlines，不能少于 {{count}} 条。
+2. chapterNo 必须从 {{startChapterNo}} 开始，连续递增，不允许跳章、重章。
+3. 不要重写已有章节，不要返回小于 {{startChapterNo}} 的 chapterNo。
+4. 每章都必须有 chapterTitle、chapterGoal、mainEvent、conflict、characterChange、foreshadowing、hook、expectedWordCount。
+5. 冲突要逐步升级，不要平铺直叙。
+6. 伏笔要兼顾新埋设和旧伏笔回收安排。
+7. 钩子要服务下一章生成，避免结尾变成总结。
+8. 只输出合法 JSON，不要输出 Markdown，不要输出解释。
 
+返回格式：
 {
   "outlines": [
     {

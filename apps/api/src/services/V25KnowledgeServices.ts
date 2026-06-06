@@ -15,6 +15,33 @@ function parseJson<T>(value: string | null | undefined, fallback: T): T {
   try { return JSON.parse(value) as T } catch { return fallback }
 }
 
+const EXPERIENCE_SCORE_FIELDS = [
+  'overallScore',
+  'coolPointScore',
+  'conflictScore',
+  'rhythmScore',
+  'hookScore',
+  'characterScore',
+  'commercialScore',
+]
+
+function normalizeExperienceScore(value: any) {
+  if (value === undefined || value === null) return value
+  const num = Number(value)
+  if (!Number.isFinite(num)) return value
+  const normalized = num > 0 && num <= 10 ? num * 10 : num
+  return Math.max(0, Math.min(100, Math.round(normalized)))
+}
+
+function normalizeExperienceEvaluation<T extends Record<string, any> | null>(row: T): T {
+  if (!row) return row
+  const normalized: Record<string, any> = { ...row }
+  for (const field of EXPERIENCE_SCORE_FIELDS) {
+    normalized[field] = normalizeExperienceScore(normalized[field])
+  }
+  return normalized as T
+}
+
 function containsAny(text: string, tags: string[]) {
   const lower = text.toLowerCase()
   return tags.some(tag => lower.includes(tag.toLowerCase()))
@@ -393,20 +420,20 @@ export class ExperienceEvaluationService {
       matchedRules: retrieval.experienceRules.slice(0, 5).map(r => r.ruleName),
       usedTemplates: retrieval.writingTemplates.slice(0, 3).map(t => t.name),
     }
-    const data = parsed.success ? { ...fallback, ...(parsed.parsed as any) } : fallback
+    const data = normalizeExperienceEvaluation(parsed.success ? { ...fallback, ...(parsed.parsed as any) } : fallback)
     await aiLogRepository.create({ projectId: input.projectId, stage: 'EXPERIENCE_EVALUATE', prompt, rawResponse: result.rawText, parsedResult: JSON.stringify(data), success: parsed.success, errorMessage: parsed.success ? undefined : 'JSON parse failed; fallback used', modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
     return prisma.experienceEvaluation.create({
       data: {
         projectId: input.projectId,
         chapterId: chapter.id,
         chapterNo: input.chapterNo,
-        overallScore: data.overallScore || 0,
-        coolPointScore: data.coolPointScore,
-        conflictScore: data.conflictScore,
-        rhythmScore: data.rhythmScore,
-        hookScore: data.hookScore,
-        characterScore: data.characterScore,
-        commercialScore: data.commercialScore,
+        overallScore: normalizeExperienceScore(data.overallScore) || 0,
+        coolPointScore: normalizeExperienceScore(data.coolPointScore),
+        conflictScore: normalizeExperienceScore(data.conflictScore),
+        rhythmScore: normalizeExperienceScore(data.rhythmScore),
+        hookScore: normalizeExperienceScore(data.hookScore),
+        characterScore: normalizeExperienceScore(data.characterScore),
+        commercialScore: normalizeExperienceScore(data.commercialScore),
         problems: json(data.problems),
         suggestions: json(data.suggestions),
         matchedRules: json(data.matchedRules),
@@ -416,12 +443,14 @@ export class ExperienceEvaluationService {
     })
   }
 
-  getByChapter(projectId: string, chapterNo: number) {
-    return prisma.experienceEvaluation.findFirst({ where: { projectId, chapterNo }, orderBy: { createdAt: 'desc' } })
+  async getByChapter(projectId: string, chapterNo: number) {
+    const row = await prisma.experienceEvaluation.findFirst({ where: { projectId, chapterNo }, orderBy: { createdAt: 'desc' } })
+    return normalizeExperienceEvaluation(row)
   }
 
-  listByProject(projectId: string) {
-    return prisma.experienceEvaluation.findMany({ where: { projectId }, orderBy: [{ chapterNo: 'asc' }, { createdAt: 'desc' }] })
+  async listByProject(projectId: string) {
+    const rows = await prisma.experienceEvaluation.findMany({ where: { projectId }, orderBy: [{ chapterNo: 'asc' }, { createdAt: 'desc' }] })
+    return rows.map((row) => normalizeExperienceEvaluation(row))
   }
 }
 

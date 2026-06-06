@@ -53,6 +53,14 @@ function parseJsonField(value: any, fallback: any) {
   }
 }
 
+function normalizeScore(value: any) {
+  if (value === undefined || value === null) return undefined
+  const num = Number(value)
+  if (!Number.isFinite(num)) return undefined
+  const normalized = num > 0 && num <= 10 ? num * 10 : num
+  return Math.max(0, Math.min(100, Math.round(normalized)))
+}
+
 function toProjectDto(project: any): ProjectDto {
   return {
     id: project.id,
@@ -276,6 +284,8 @@ function normalizeConflict(item: any) {
     status: item.status,
     detail: item.detail || item.description,
     chapterNo: item.chapterNo,
+    source: item.source,
+    eventType: item.eventType,
   }
 }
 
@@ -444,6 +454,7 @@ export class DashboardService {
       latestLoopRun,
       latestComposition,
       latestLogs,
+      polishedReviewLogs,
     ] = await Promise.all([
       currentChapter
         ? prisma.chapterReview.findFirst({
@@ -477,7 +488,7 @@ export class DashboardService {
       prisma.eventLog.findMany({
         where: {
           projectId,
-          eventType: { in: ['CONFLICT_START', 'CONFLICT_ESCALATE', 'CONFLICT_RESOLVE'] },
+          eventType: { in: ['CONFLICT', 'CONFLICT_START', 'CONFLICT_ESCALATE', 'CONFLICT_RESOLVE'] },
         },
         orderBy: { chapterNo: 'desc' },
         take: 10,
@@ -496,6 +507,15 @@ export class DashboardService {
         where: { projectId },
         orderBy: { createdAt: 'desc' },
         take: 5,
+      }),
+      prisma.aiGenerationLog.findMany({
+        where: {
+          projectId,
+          stage: { in: ['review_polished', 'review_polished_v25'] },
+          success: true,
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 20,
       }),
     ])
 
@@ -546,26 +566,48 @@ export class DashboardService {
 
     const hasMemory = summaryCount + eventCount + characterStateCount + openForeshadowingItems.length + resolvedForeshadowingCount > 0
     const parsedTemporalConflicts = parseJsonField(temporalState?.activeConflicts, [])
-      .map(normalizeConflict)
+      .map((item: any) => normalizeConflict({ ...item, source: 'temporal' }))
       .filter(Boolean)
     const eventConflicts = recentConflictEvents.map((event) => normalizeConflict({
       title: event.title,
       status: event.eventType === 'CONFLICT_RESOLVE' ? 'resolved' : 'active',
       detail: event.detail,
       chapterNo: event.chapterNo,
+      source: 'event_log',
+      eventType: event.eventType,
     })).filter(Boolean)
-    const activeConflicts = parsedTemporalConflicts.length > 0 ? parsedTemporalConflicts : eventConflicts.filter((item) => item?.status !== 'resolved')
+    const outlineConflicts = recentOutlines
+      .filter((outline) => outline.conflict?.trim())
+      .map((outline) => normalizeConflict({
+        title: outline.chapterTitle ? `第 ${outline.chapterNo} 章大纲冲突：${outline.chapterTitle}` : `第 ${outline.chapterNo} 章大纲冲突`,
+        status: 'planned',
+        detail: outline.conflict,
+        chapterNo: outline.chapterNo,
+        source: 'outline',
+      }))
+      .filter(Boolean)
+    const activeConflicts = parsedTemporalConflicts.length > 0
+      ? parsedTemporalConflicts
+      : eventConflicts.filter((item) => item?.status !== 'resolved')
+    const displayConflicts = activeConflicts.length > 0 ? activeConflicts : outlineConflicts
     const recentMissingConflictCount = recentOutlines.filter((outline) => !outline.conflict?.trim()).length
     const recentMissingHookCount = recentOutlines.filter((outline) => !outline.hook?.trim()).length
     const recentMissingForeshadowingCount = recentOutlines.filter((outline) => !outline.foreshadowing?.trim()).length
     const latestOutlineWithHook = [...project.outlines].reverse().find((outline) => outline.chapterNo <= targetChapterNo && outline.hook?.trim())
+    const polishedReview = polishedReviewLogs
+      .map((log) => parseJsonField(log.parsedResult, null))
+      .find((data) => data && Number(data.chapterNo) === currentChapterNo && data.reviewTarget === 'polished')
+    const reviewScore = normalizeScore(latestReview?.overallScore)
+    const polishedReviewScore = normalizeScore(polishedReview?.overallScore)
+    const experienceScore = normalizeScore(latestExperience?.overallScore)
+    const tensionScore = normalizeScore(latestTension?.overallTension)
 
     const risks = buildRisks({
       projectStatus: project.status,
       modelReady,
-      reviewScore: latestReview?.overallScore,
-      experienceScore: latestExperience?.overallScore,
-      tensionScore: latestTension?.overallTension,
+      reviewScore,
+      experienceScore,
+      tensionScore,
       openForeshadowingCount: openForeshadowingItems.length,
       acceptedChapterNo,
       hasMemory,
@@ -620,9 +662,18 @@ export class DashboardService {
       ],
       longformProgress: { ...buildLongformProgress(acceptedChapterNo, generatedChapterNo), currentChapterNo: targetChapterNo },
       qualityRisk: {
-        reviewScore: latestReview?.overallScore ?? undefined,
-        experienceScore: latestExperience?.overallScore ?? undefined,
-        tensionScore: latestTension?.overallTension ?? undefined,
+        reviewScore,
+        polishedReviewScore,
+        reviewChapterNo: latestReview ? currentChapterNo : undefined,
+        currentChapterNo,
+        currentChapterReviewed: Boolean(latestReview),
+        hasPolishedReview: Boolean(polishedReview),
+        experienceScore,
+        experienceChapterNo: latestExperience ? currentChapterNo : undefined,
+        tensionScore,
+        tensionChapterNo: latestTension?.chapterNo ?? undefined,
+        tensionIsCurrentChapter: latestTension ? latestTension.chapterNo === currentChapterNo : undefined,
+        scoreScale: '0-100',
         openForeshadowingCount: openForeshadowingItems.length,
         needsAttention: risks.some((risk) => risk.level === 'warning' || risk.level === 'danger'),
         issues,
@@ -670,8 +721,8 @@ export class DashboardService {
         sceneStatus,
       },
       storyHealth: {
-        activeConflictCount: activeConflicts.length,
-        activeConflicts: activeConflicts.slice(0, 8),
+        activeConflictCount: displayConflicts.length,
+        activeConflicts: displayConflicts.slice(0, 8),
         openForeshadowing: openForeshadowingItems.map((item) => ({
           id: item.id,
           content: item.content,
