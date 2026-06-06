@@ -138,6 +138,22 @@ export default function ChapterPage() {
   useEffect(() => { load() }, [load])
 
   const handleAction = async (action: string) => {
+    const currentProjectStatus = project?.status || chapter?.status || ""
+    if (action === "review" && currentProjectStatus !== "CHAPTER_GENERATED") {
+      setError(currentProjectStatus === "CHAPTER_REVIEWED" ? "本章已经完成自检，请继续点击“润色优化”。" : "当前状态不能自检，请回到工作台查看推荐下一步。")
+      await load()
+      return
+    }
+    if (action === "polish" && currentProjectStatus !== "CHAPTER_REVIEWED") {
+      setError(currentProjectStatus === "CHAPTER_POLISHED" ? "本章已经完成润色，请继续点击“接受优化版”。" : "当前状态不能润色，请回到工作台查看推荐下一步。")
+      await load()
+      return
+    }
+    if (action === "accept" && currentProjectStatus !== "CHAPTER_POLISHED") {
+      setError(currentProjectStatus === "READY_FOR_NEXT_CHAPTER" ? "本章已经接受完成，可以生成下一章。" : "当前状态不能接受，请先完成润色。")
+      await load()
+      return
+    }
     setGenerating(action)
     setError("")
     try {
@@ -278,13 +294,14 @@ export default function ChapterPage() {
   )
 
   const status = chapter.status || "DRAFT"
+  const workflowStatus = project?.status || status
   const badge = STATUS_BADGE[status] || STATUS_BADGE.DRAFT
-  const showReviewBtn = status === "DRAFT" || status === "CHAPTER_GENERATED"
-  const showPolishBtn = status === "CHAPTER_REVIEWED"
-  const showAcceptBtn = status === "CHAPTER_POLISHED"
-  const isFinal = status === "FINAL" || project?.status === "READY_FOR_NEXT_CHAPTER"
-  const isPostProcessing = project?.status === "CHAPTER_POST_PROCESSING"
-  const isPostProcessFailed = project?.status === "CHAPTER_POST_PROCESSING_FAILED"
+  const showReviewBtn = workflowStatus === "CHAPTER_GENERATED"
+  const showPolishBtn = workflowStatus === "CHAPTER_REVIEWED"
+  const showAcceptBtn = workflowStatus === "CHAPTER_POLISHED"
+  const isFinal = status === "FINAL" || workflowStatus === "READY_FOR_NEXT_CHAPTER"
+  const isPostProcessing = workflowStatus === "CHAPTER_POST_PROCESSING"
+  const isPostProcessFailed = workflowStatus === "CHAPTER_POST_PROCESSING_FAILED"
   const problems = listFrom(reviewData?.problems)
   const suggestions = listFrom(reviewData?.suggestions)
   const improvements = listFrom(polishData?.improvements)
