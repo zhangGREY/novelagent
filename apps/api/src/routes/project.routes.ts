@@ -2,6 +2,7 @@ import { FastifyInstance } from 'fastify'
 import { projectService } from '../services/ProjectService'
 import { CreateProjectInput, UpdateProjectInput } from '@novel-agent/shared'
 import { AppError, ErrorCode } from '../utils/errors'
+import { dashboardService } from '../services/DashboardService'
 
 export async function projectRoutes(server: FastifyInstance) {
   server.post('/projects', async (request, reply) => {
@@ -16,6 +17,12 @@ export async function projectRoutes(server: FastifyInstance) {
   server.get('/projects', async () => {
     const projects = await projectService.listProjects()
     return { success: true, data: projects }
+  })
+
+  server.get('/projects/:id/dashboard', async (request) => {
+    const { id } = request.params as { id: string }
+    const dashboard = await dashboardService.getProjectDashboard(id)
+    return { success: true, data: dashboard }
   })
 
   server.get('/projects/:id', async (request) => {

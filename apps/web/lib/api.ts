@@ -1,6 +1,7 @@
 ﻿import type { Project, Constraint, ChapterSummary, StoryEvent, CharacterState, ForeshadowingItem, TemporalState, EventLogEntry, StateSnapshotEntry, ChapterVersionEntry, MemoryPipelineResult, LLMSettingsDto, LLMSettingsTestResult, UpdateLLMSettingsInput, ExperienceEvaluation, TensionCurvePoint } from "./types"
 
 import type { ScenePlan, SceneDraft, SceneLoopRun, ChapterComposition } from "./types"
+import type { DashboardDto } from "./types"
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api'
 
@@ -28,6 +29,7 @@ export async function apiFetch<T>(path: string, options?: RequestInit): Promise<
 export const api = {
   createProject: (input: any) => apiFetch<Project>('/projects', { method: 'POST', body: JSON.stringify(input) }),
   getProject: (id: string) => apiFetch<any>('/projects/' + id),
+  getProjectDashboard: (id: string) => apiFetch<DashboardDto>('/projects/' + id + '/dashboard'),
   listProjects: () => apiFetch<any[]>('/projects'),
   updateProject: (id: string, input: any) => apiFetch<Project>('/projects/' + id, { method: 'PATCH', body: JSON.stringify(input) }),
   getConstraints: (id: string) => apiFetch<Constraint[]>('/projects/' + id + '/constraints'),

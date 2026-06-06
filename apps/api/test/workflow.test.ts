@@ -18,6 +18,7 @@ import { contextBuilder } from '../src/services/ContextBuilder'
 import { LLMConfig, llmConfigStore } from '../src/services/LLMConfigStore'
 import { creativeAnalysisService, experienceEvaluationService, retrievalService, tensionCurveService, v25SeedDataService } from '../src/services/V25KnowledgeServices'
 import { reactiveGenerationLoop, scenePlanner } from '../src/services/scene/V30SceneServices'
+import { dashboardService } from '../src/services/DashboardService'
 import { ProjectStatus, getAllowedActions, getAllowedTransitions } from '@novel-agent/shared'
 import { AppError, ErrorCode } from '../src/utils/errors'
 
@@ -326,6 +327,33 @@ describe('NovelAgent V2.5 knowledge and experience layer', () => {
 
     expect(stages).toContain('review_v25')
     expect(stages).toContain('polish_v25')
+  })
+})
+
+describe('Longform dashboard aggregation', () => {
+  it('returns a clear next action for a new project', async () => {
+    const project = await createTestProject('dashboard-empty')
+    const dashboard = await dashboardService.getProjectDashboard(project.id)
+
+    expect(dashboard.project.id).toBe(project.id)
+    expect(dashboard.model.ready).toBe(true)
+    expect(dashboard.nextAction.type).toBe('GENERATE_CONCEPTS')
+    expect(dashboard.longformProgress.targetChapterCount).toBe(500)
+    expect(dashboard.memoryHealth.postProcessStatus).toBe('EMPTY')
+  })
+
+  it('summarizes memory health and next chapter after accepting a chapter', async () => {
+    const project = await buildProjectToOutline('dashboard-accepted')
+    await generateReviewPolishAccept(project.id, 1)
+
+    const dashboard = await dashboardService.getProjectDashboard(project.id)
+
+    expect(dashboard.nextAction.type).toBe('GENERATE_NEXT_CHAPTER')
+    expect(dashboard.longformProgress.acceptedChapterNo).toBe(1)
+    expect(dashboard.memoryHealth.summaryCount).toBeGreaterThan(0)
+    expect(dashboard.memoryHealth.eventCount).toBeGreaterThan(0)
+    expect(dashboard.memoryHealth.hasLiveStateCache).toBe(true)
+    expect(dashboard.generationMode.chapterNo).toBeGreaterThanOrEqual(1)
   })
 })
 

@@ -35,6 +35,131 @@ export interface ProjectDto {
   updatedAt: string
 }
 
+export interface NextBestAction {
+  type: string
+  label: string
+  description: string
+  enabled: boolean
+  route?: string
+  payload?: Record<string, unknown>
+}
+
+export interface LongformProgress {
+  targetChapterCount: number
+  acceptedChapterNo: number
+  generatedChapterNo: number
+  currentChapterNo: number
+  completionPercent: number
+  currentPhase: string
+  nextSnapshotChapter: number
+  nextCreativeReviewChapter: number
+  nextKnowledgeReviewChapter: number
+  nextMainlineReviewChapter: number
+}
+
+export interface DashboardRiskDto {
+  level: 'info' | 'warning' | 'danger'
+  title: string
+  description: string
+  actionLabel?: string
+}
+
+export interface QualityRiskSummary {
+  reviewScore?: number
+  experienceScore?: number
+  tensionScore?: number
+  openForeshadowingCount: number
+  needsAttention: boolean
+  issues: string[]
+}
+
+export interface MemoryHealthSummary {
+  acceptedChapterNo: number
+  summaryCount: number
+  eventCount: number
+  characterStateCount: number
+  openForeshadowingCount: number
+  resolvedForeshadowingCount: number
+  snapshotCount: number
+  lastSnapshotChapter?: number
+  chapterVersionCount: number
+  hasLiveStateCache: boolean
+  postProcessStatus: string
+  emptyReason?: string
+}
+
+export interface GenerationModeRecommendation {
+  recommendedMode: 'normal' | 'scene'
+  label: string
+  reasons: string[]
+  chapterNo: number
+}
+
+export interface SceneGenerationSummary {
+  chapterNo: number
+  plannedScenes: number
+  draftedScenes: number
+  completedScenes: number
+  repairedScenes: number
+  failedScenes: number
+  composed: boolean
+  latestStatus?: string
+}
+
+export interface DashboardDto {
+  project: ProjectDto
+  model: {
+    provider: string
+    model: string
+    baseUrl: string
+    ready: boolean
+    hasApiKey: boolean
+  }
+  currentChapter?: {
+    id: string
+    chapterNo: number
+    title: string
+    status: string
+    wordCount?: number
+    hasContent: boolean
+    hasPolishedContent: boolean
+    hasFinalContent: boolean
+    updatedAt: string
+  }
+  nextAction: NextBestAction
+  secondaryActions: NextBestAction[]
+  longformProgress: LongformProgress
+  qualityRisk: QualityRiskSummary
+  memoryHealth: MemoryHealthSummary
+  generationMode: GenerationModeRecommendation
+  sceneSummary: SceneGenerationSummary
+  risks: DashboardRiskDto[]
+  previews: {
+    concepts: Array<{ id: string; title: string; selected: boolean; summary?: string }>
+    worldSetting?: { worldview: string; powerSystem?: string }
+    characters: Array<{ id: string; name: string; role: string; goal?: string }>
+    nextOutline?: {
+      id: string
+      chapterNo: number
+      chapterTitle: string
+      chapterGoal?: string
+      mainEvent?: string
+      conflict?: string
+      hook?: string
+      expectedWordCount?: number
+    }
+    latestLogs: Array<{
+      id: string
+      stage: string
+      modelName?: string
+      success: boolean
+      errorMessage?: string
+      durationMs?: number
+      createdAt: string
+    }>
+  }
+}
+
 export interface CreateConstraintInput {
   constraintType: string
   content: string
