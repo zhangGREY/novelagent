@@ -90,6 +90,15 @@ function StepBadge(props: { active?: boolean; label: string }) {
   )
 }
 
+function OutlineSignal(props: { label: string; value?: string }) {
+  return (
+    <div className="rounded-md border border-slate-800 bg-slate-950/50 p-3">
+      <div className="text-xs font-medium text-slate-400">{props.label}</div>
+      <p className="mt-1 text-sm leading-6 text-slate-200">{props.value || "未填写"}</p>
+    </div>
+  )
+}
+
 export default function ProjectDashboardPage() {
   const params = useParams()
   const router = useRouter()
@@ -444,10 +453,14 @@ export default function ProjectDashboardPage() {
                   <div className="rounded-md border border-slate-800 bg-slate-900/70 p-3 text-sm text-slate-300">
                     <div className="font-medium text-slate-100">第 {dashboard.previews.nextOutline.chapterNo} 章 · {dashboard.previews.nextOutline.chapterTitle}</div>
                     <p className="mt-2 leading-6">{dashboard.previews.nextOutline.mainEvent || dashboard.previews.nextOutline.chapterGoal || "暂无事件说明"}</p>
-                    {dashboard.previews.nextOutline.hook && <p className="mt-2 text-xs text-slate-500">钩子：{dashboard.previews.nextOutline.hook}</p>}
+                    <div className="mt-3 grid gap-2">
+                      <OutlineSignal label="冲突" value={dashboard.previews.nextOutline.conflict} />
+                      <OutlineSignal label="伏笔" value={dashboard.previews.nextOutline.foreshadowing} />
+                      <OutlineSignal label="钩子" value={dashboard.previews.nextOutline.hook} />
+                    </div>
                   </div>
                 ) : (
-                  <p className="text-sm text-slate-500">生成大纲后会出现章节目标和事件。</p>
+                  <p className="text-sm text-slate-500">生成大纲后会出现章节目标、冲突、伏笔和钩子。</p>
                 )}
               </div>
             </div>

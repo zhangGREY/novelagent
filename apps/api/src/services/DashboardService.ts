@@ -463,6 +463,7 @@ export class DashboardService {
               chapterGoal: nextOutline.chapterGoal ?? undefined,
               mainEvent: nextOutline.mainEvent ?? undefined,
               conflict: nextOutline.conflict ?? undefined,
+              foreshadowing: nextOutline.foreshadowing ?? undefined,
               hook: nextOutline.hook ?? undefined,
               expectedWordCount: nextOutline.expectedWordCount ?? undefined,
             }

@@ -312,6 +312,7 @@ export interface DashboardDto {
       chapterGoal?: string
       mainEvent?: string
       conflict?: string
+      foreshadowing?: string
       hook?: string
       expectedWordCount?: number
     }
