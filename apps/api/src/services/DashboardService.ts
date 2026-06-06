@@ -321,6 +321,25 @@ export class DashboardService {
       }),
     ])
 
+    if (
+      project.status === 'CHAPTER_POST_PROCESSING' &&
+      currentChapter?.status === 'FINAL' &&
+      summaryCount > 0 &&
+      (liveStateCache || eventCount > 0 || characterStateCount > 0)
+    ) {
+      await prisma.novelProject.update({
+        where: { id: projectId },
+        data: {
+          status: 'READY_FOR_NEXT_CHAPTER',
+          currentStage: 'READY_FOR_NEXT_CHAPTER',
+          lastAcceptedChapterNo: Math.max(acceptedChapterNo, currentChapterNo),
+        },
+      })
+      project.status = 'READY_FOR_NEXT_CHAPTER'
+      project.currentStage = 'READY_FOR_NEXT_CHAPTER'
+      project.lastAcceptedChapterNo = Math.max(acceptedChapterNo, currentChapterNo)
+    }
+
     const nextAction = getNextAction({
       project,
       modelReady,

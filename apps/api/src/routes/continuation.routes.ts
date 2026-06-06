@@ -49,7 +49,7 @@ export async function continuationRoutes(server: FastifyInstance) {
          500,
        )
      }
-     await prisma.novelProject.update({ where: { id }, data: { status: 'READY_FOR_NEXT_CHAPTER', currentStage: 'READY_FOR_NEXT_CHAPTER' } })
+     await prisma.novelProject.update({ where: { id }, data: { status: 'READY_FOR_NEXT_CHAPTER', currentStage: 'READY_FOR_NEXT_CHAPTER', lastAcceptedChapterNo: no } })
      return { success: true, data: { pipelineResult } }
    } catch (e) {
      await prisma.novelProject.update({ where: { id }, data: { status: 'CHAPTER_POST_PROCESSING_FAILED', currentStage: 'CHAPTER_POST_PROCESSING_FAILED' } })
