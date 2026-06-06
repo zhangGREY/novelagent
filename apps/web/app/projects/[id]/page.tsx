@@ -46,6 +46,7 @@ const ACTION_LABELS: Record<string, string> = {
   POLISH_CHAPTER: "润色当前章节",
   ACCEPT_CHAPTER: "接受并写入记忆",
   RETRY_POST_PROCESS: "重试记忆写入",
+  RECOVER_WORKFLOW_STATE: "恢复流程状态",
 }
 
 function statusLabel(status?: string) {
@@ -199,6 +200,8 @@ export default function ProjectDashboardPage() {
         return runAction(action.label, () => apiFetch("/projects/" + id + "/chapters/" + chapterNo + "/accept", { method: "POST" }))
       case "RETRY_POST_PROCESS":
         return runAction(action.label, () => api.retryPostProcess(id, chapterNo))
+      case "RECOVER_WORKFLOW_STATE":
+        return runAction(action.label, () => api.recoverWorkflowState(id))
       default:
         return load()
     }

@@ -2,6 +2,7 @@
 
 import type { ScenePlan, SceneDraft, SceneLoopRun, ChapterComposition } from "./types"
 import type { DashboardDto } from "./types"
+import type { WorkflowRecovery } from "./types"
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api'
 
@@ -32,6 +33,7 @@ export const api = {
   getProjectDashboard: (id: string) => apiFetch<DashboardDto>('/projects/' + id + '/dashboard'),
   listProjects: () => apiFetch<any[]>('/projects'),
   updateProject: (id: string, input: any) => apiFetch<Project>('/projects/' + id, { method: 'PATCH', body: JSON.stringify(input) }),
+  recoverWorkflowState: (id: string) => apiFetch<WorkflowRecovery>('/projects/' + id + '/recover-workflow-state', { method: 'POST' }),
   getConstraints: (id: string) => apiFetch<Constraint[]>('/projects/' + id + '/constraints'),
   addConstraint: (id: string, input: any) => apiFetch<any>('/projects/' + id + '/constraints', { method: 'POST', body: JSON.stringify(input) }),
   getLogs: (id: string) => apiFetch<any[]>('/projects/' + id + '/logs'),

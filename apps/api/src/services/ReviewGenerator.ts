@@ -50,7 +50,6 @@ export class ReviewGenerator {
       const parsed = parseAndFixJson(result.rawText)
       if (!parsed.success) {
         await aiLogRepository.create({ projectId, stage, prompt, rawResponse: result.rawText, success: false, errorMessage: 'JSON parse failed', modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
-        await projectRepository.updateStatus(projectId, 'FAILED')
         throw new AppError(ErrorCode.LLM_JSON_PARSE_FAILED, 'AI 输出解析失败')
       }
       const data = parsed.parsed as any

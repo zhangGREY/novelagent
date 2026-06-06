@@ -356,6 +356,56 @@ describe('Longform dashboard aggregation', () => {
     expect(dashboard.memoryHealth.hasLiveStateCache).toBe(true)
     expect(dashboard.generationMode.chapterNo).toBeGreaterThanOrEqual(1)
   })
+
+  it('recovers a failed project when the latest chapter can still continue', async () => {
+    const project = await buildProjectToOutline('dashboard-recover-generated')
+    await orchestrator.generateChapter(project.id, 1)
+    await prisma.novelProject.update({
+      where: { id: project.id },
+      data: { status: 'FAILED', currentStage: 'FAILED' },
+    })
+
+    const failedDashboard = await dashboardService.getProjectDashboard(project.id)
+    expect(failedDashboard.nextAction.type).toBe('RECOVER_WORKFLOW_STATE')
+    expect(failedDashboard.risks.some(risk => risk.title === '流程状态不一致')).toBe(true)
+
+    const recovery = await projectService.recoverWorkflowState(project.id)
+    expect(recovery.inferredStatus).toBe('CHAPTER_GENERATED')
+    expect(recovery.chapterNo).toBe(1)
+
+    await orchestrator.reviewChapter(project.id, 1)
+    const recovered = await prisma.novelProject.findUnique({ where: { id: project.id } })
+    expect(recovered?.status).toBe('CHAPTER_REVIEWED')
+  })
+
+  it('infers recoverable failed workflow states from reviewed, polished, and final chapters', async () => {
+    const reviewedProject = await createTestProject('recover-reviewed')
+    const reviewedChapter = await prisma.novelChapter.create({
+      data: { projectId: reviewedProject.id, chapterNo: 1, title: 'Reviewed', content: 'content', status: 'CHAPTER_GENERATED' },
+    })
+    await prisma.chapterReview.create({
+      data: { projectId: reviewedProject.id, chapterId: reviewedChapter.id, overallScore: 80 },
+    })
+    await prisma.novelProject.update({ where: { id: reviewedProject.id }, data: { status: 'FAILED', currentStage: 'FAILED' } })
+    expect((await projectService.recoverWorkflowState(reviewedProject.id)).inferredStatus).toBe('CHAPTER_REVIEWED')
+
+    const polishedProject = await createTestProject('recover-polished')
+    await prisma.novelChapter.create({
+      data: { projectId: polishedProject.id, chapterNo: 1, title: 'Polished', content: 'content', polishedContent: 'polished', status: 'CHAPTER_REVIEWED' },
+    })
+    await prisma.novelProject.update({ where: { id: polishedProject.id }, data: { status: 'FAILED', currentStage: 'FAILED' } })
+    expect((await projectService.recoverWorkflowState(polishedProject.id)).inferredStatus).toBe('CHAPTER_POLISHED')
+
+    const finalProject = await createTestProject('recover-final')
+    await prisma.novelChapter.create({
+      data: { projectId: finalProject.id, chapterNo: 1, title: 'Final', content: 'content', finalContent: 'final', status: 'FINAL' },
+    })
+    await prisma.chapterSummary.create({
+      data: { projectId: finalProject.id, chapterNo: 1, title: 'summary', summary: 'accepted chapter memory' },
+    })
+    await prisma.novelProject.update({ where: { id: finalProject.id }, data: { status: 'FAILED', currentStage: 'FAILED' } })
+    expect((await projectService.recoverWorkflowState(finalProject.id)).inferredStatus).toBe('READY_FOR_NEXT_CHAPTER')
+  })
 })
 
 describe('Longform outline extension', () => {

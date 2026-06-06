@@ -1,9 +1,10 @@
 import { projectRepository } from '../repositories/ProjectRepository'
-import { CreateProjectInput, UpdateProjectInput, ProjectDto } from '@novel-agent/shared'
+import { CreateProjectInput, UpdateProjectInput, ProjectDto, WorkflowRecoveryDto } from '@novel-agent/shared'
 import { AppError, ErrorCode } from '../utils/errors'
 import { logger } from '../utils/logger'
 import { temporalStateService } from './TemporalStateService'
 import { liveStateCacheService } from './LiveStateCacheService'
+import { workflowRecoveryService } from './WorkflowRecoveryService'
 
 function toDto(project: any): ProjectDto {
   return {
@@ -52,6 +53,17 @@ export class ProjectService {
   async updateProjectStatus(id: string, status: string, currentStage?: string): Promise<ProjectDto> {
     const project = await projectRepository.updateStatus(id, status, currentStage)
     return toDto(project)
+  }
+
+  async recoverWorkflowState(id: string): Promise<WorkflowRecoveryDto> {
+    const result = await workflowRecoveryService.recoverProject(id)
+    return {
+      project: toDto(result.project),
+      inferredStatus: result.inferredStatus,
+      reason: result.reason,
+      recoverable: result.recoverable,
+      chapterNo: result.chapterNo,
+    }
   }
 }
 

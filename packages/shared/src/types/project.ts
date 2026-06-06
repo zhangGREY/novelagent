@@ -35,6 +35,14 @@ export interface ProjectDto {
   updatedAt: string
 }
 
+export interface WorkflowRecoveryDto {
+  project: ProjectDto
+  inferredStatus: string
+  reason: string
+  recoverable: boolean
+  chapterNo?: number
+}
+
 export interface NextBestAction {
   type: string
   label: string

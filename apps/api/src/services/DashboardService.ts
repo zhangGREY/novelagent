@@ -9,6 +9,7 @@ import {
 import { prisma } from '../lib/prisma'
 import { AppError, ErrorCode } from '../utils/errors'
 import { llmConfigStore } from './LLMConfigStore'
+import { workflowRecoveryService } from './WorkflowRecoveryService'
 
 const TARGET_CHAPTER_COUNT = 500
 const OUTLINE_STAGE_SIZE = 30
@@ -123,10 +124,21 @@ function getNextAction(input: {
   currentChapterNo: number
   targetChapterNo: number
   hasTargetOutline: boolean
+  recoverableFailure?: { inferredStatus: string; reason: string; chapterNo?: number }
 }): NextBestAction {
   const { project } = input
   if (!input.modelReady) {
     return action('CONFIGURE_MODEL', '配置并测试模型', '先确认大模型连接可用，再开始真实生成。', true, '/settings')
+  }
+  if (project.status === 'FAILED' && input.recoverableFailure) {
+    return action(
+      'RECOVER_WORKFLOW_STATE',
+      '恢复流程状态',
+      input.recoverableFailure.reason || '已有章节状态可继续推进，恢复后可继续自检、润色或接受。',
+      true,
+      undefined,
+      { inferredStatus: input.recoverableFailure.inferredStatus, chapterNo: input.recoverableFailure.chapterNo },
+    )
   }
   if (!input.hasConcepts || project.status === 'INIT' || project.status === 'FAILED') {
     return action('GENERATE_CONCEPTS', '生成创意方案', '根据题材、风格、篇幅和种子想法生成候选创意。')
@@ -280,6 +292,7 @@ function buildRisks(input: {
   recentMissingConflictCount: number
   recentMissingHookCount: number
   recentMissingForeshadowingCount: number
+  recoverableFailureReason?: string
 }): DashboardRiskDto[] {
   const risks: DashboardRiskDto[] = []
   if (!input.modelReady) {
@@ -296,6 +309,14 @@ function buildRisks(input: {
       title: '记忆写入失败',
       description: '请先重试后处理，否则后续章节会缺少摘要、事件和人物状态。',
       actionLabel: '重试后处理',
+    })
+  }
+  if (input.projectStatus === 'FAILED' && input.recoverableFailureReason) {
+    risks.push({
+      level: 'warning',
+      title: '流程状态不一致',
+      description: input.recoverableFailureReason,
+      actionLabel: '恢复流程状态',
     })
   }
   if (!input.nextOutlineReady) {
@@ -504,6 +525,10 @@ export class DashboardService {
       generatedChapterNo,
       targetChapterNo,
     })
+    const recovery = project.status === 'FAILED' ? await workflowRecoveryService.inferProjectStatus(projectId) : null
+    const recoverableFailure = recovery?.recoverable && recovery.inferredStatus !== 'FAILED'
+      ? { inferredStatus: recovery.inferredStatus, reason: recovery.reason, chapterNo: recovery.chapterNo }
+      : undefined
 
     const nextAction = getNextAction({
       project,
@@ -516,6 +541,7 @@ export class DashboardService {
       currentChapterNo,
       targetChapterNo,
       hasTargetOutline: Boolean(nextOutline),
+      recoverableFailure,
     })
 
     const hasMemory = summaryCount + eventCount + characterStateCount + openForeshadowingItems.length + resolvedForeshadowingCount > 0
@@ -547,6 +573,7 @@ export class DashboardService {
       recentMissingConflictCount,
       recentMissingHookCount,
       recentMissingForeshadowingCount,
+      recoverableFailureReason: recoverableFailure?.reason,
     })
     const issues = risks.filter((risk) => risk.level !== 'info').map((risk) => risk.title)
     const sceneStatus = plannedScenes === 0
@@ -628,7 +655,7 @@ export class DashboardService {
       outlineProgress,
       statusMatrix: {
         projectStatus: project.status,
-        projectStatusLabel: statusLabel(project.status),
+        projectStatusLabel: recoverableFailure ? '状态异常，可恢复' : statusLabel(project.status),
         currentStage: project.currentStage,
         currentChapterStatus: currentChapter?.status,
         currentChapterStatusLabel: statusLabel(currentChapter?.status),

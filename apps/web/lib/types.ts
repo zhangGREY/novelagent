@@ -14,6 +14,14 @@ export interface Project {
   updatedAt: string
 }
 
+export interface WorkflowRecovery {
+  project: Project
+  inferredStatus: string
+  reason: string
+  recoverable: boolean
+  chapterNo?: number
+}
+
 export interface Concept {
   id: string
   title: string

@@ -135,6 +135,20 @@ export default function ChapterPage() {
 
   const handleAction = async (action: string) => {
     const currentProjectStatus = project?.status || chapter?.status || ""
+    if (action === "review" && currentProjectStatus === "FAILED" && chapter?.status === "CHAPTER_GENERATED") {
+      setGenerating("recover-review")
+      setError("")
+      try {
+        await api.recoverWorkflowState(id)
+        await apiFetch<any>("/projects/" + id + "/chapters/" + no + "/review", { method: "POST" })
+        await load()
+      } catch (e: any) {
+        setError(e.message || "恢复并自检失败")
+      } finally {
+        setGenerating("")
+      }
+      return
+    }
     if (action === "review" && currentProjectStatus !== "CHAPTER_GENERATED") {
       setError(currentProjectStatus === "CHAPTER_REVIEWED" ? "本章已经完成自检，请继续润色优化。" : "当前状态不能自检，请回到工作台查看推荐下一步。")
       await load()
@@ -292,6 +306,7 @@ export default function ChapterPage() {
   const status = chapter.status || "DRAFT"
   const workflowStatus = project?.status || status
   const badge = STATUS_BADGE[status] || STATUS_BADGE.DRAFT
+  const showRecoverReviewBtn = workflowStatus === "FAILED" && status === "CHAPTER_GENERATED"
   const showReviewBtn = workflowStatus === "CHAPTER_GENERATED"
   const showPolishBtn = workflowStatus === "CHAPTER_REVIEWED"
   const showAcceptBtn = workflowStatus === "CHAPTER_POLISHED"
@@ -626,6 +641,7 @@ export default function ChapterPage() {
         )}
 
         <div className="space-y-2">
+          {showRecoverReviewBtn && <button onClick={() => handleAction("review")} disabled={!!generating} className="w-full rounded-lg bg-amber-600 py-3 font-medium transition hover:bg-amber-500 disabled:bg-slate-600">{generating === "recover-review" ? "恢复并自检中..." : "恢复流程并自检本章"}</button>}
           {showReviewBtn && <button onClick={() => handleAction("review")} disabled={!!generating} className="w-full rounded-lg bg-amber-600 py-3 font-medium transition hover:bg-amber-500 disabled:bg-slate-600">{generating === "review" ? "自检中..." : "自检本章"}</button>}
           {showPolishBtn && <button onClick={() => handleAction("polish")} disabled={!!generating} className="w-full rounded-lg bg-indigo-600 py-3 font-medium transition hover:bg-indigo-500 disabled:bg-slate-600">{generating === "polish" ? "润色中..." : "润色优化"}</button>}
           {showAcceptBtn && <button onClick={() => handleAction("accept")} disabled={!!generating} className="w-full rounded-lg bg-emerald-600 py-3 font-medium transition hover:bg-emerald-500 disabled:bg-slate-600">{generating === "accept" ? "接受中..." : "接受优化版"}</button>}

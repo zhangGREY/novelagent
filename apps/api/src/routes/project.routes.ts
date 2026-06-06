@@ -25,6 +25,12 @@ export async function projectRoutes(server: FastifyInstance) {
     return { success: true, data: dashboard }
   })
 
+  server.post('/projects/:id/recover-workflow-state', async (request) => {
+    const { id } = request.params as { id: string }
+    const result = await projectService.recoverWorkflowState(id)
+    return { success: true, data: result }
+  })
+
   server.get('/projects/:id', async (request) => {
     const { id } = request.params as { id: string }
     const project = await projectService.getProject(id)

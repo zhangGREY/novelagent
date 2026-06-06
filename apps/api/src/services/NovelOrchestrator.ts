@@ -25,8 +25,21 @@ import { memoryPipelineService } from './MemoryPipelineService'
 import { chapterVersionService } from './ChapterVersionService'
 import { experienceEvaluationService, tensionCurveService } from './V25KnowledgeServices'
 import { reactiveGenerationLoop } from './scene/V30SceneServices'
+import { workflowRecoveryService } from './WorkflowRecoveryService'
 
 export class NovelOrchestrator {
+  private async preserveRecoverableStatus(projectId: string, fallbackStatus = 'FAILED') {
+    const recovery = await workflowRecoveryService.inferProjectStatus(projectId)
+    if (recovery.recoverable && recovery.inferredStatus !== 'FAILED') {
+      await projectRepository.updateStatus(projectId, recovery.inferredStatus, recovery.inferredStatus)
+      if (recovery.chapterNo && ['CHAPTER_GENERATED', 'CHAPTER_REVIEWED', 'CHAPTER_POLISHED'].includes(recovery.inferredStatus)) {
+        await projectRepository.update(projectId, { lastGeneratedChapterNo: recovery.chapterNo })
+      }
+      return
+    }
+    await projectRepository.updateStatus(projectId, fallbackStatus, fallbackStatus)
+  }
+
   async generateConcepts(projectId: string) {
     const project = await projectRepository.findById(projectId)
     if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
@@ -88,14 +101,14 @@ export class NovelOrchestrator {
     const project = await projectRepository.findById(projectId)
     if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
     ProjectStateGuard.assertProjectInStatus(project, ['CHAPTER_GENERATED'], 'reviewChapter')
-    try { return await reviewGenerator.generate(projectId, chapterNo) } catch (e) { await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED'); throw e }
+    try { return await reviewGenerator.generate(projectId, chapterNo) } catch (e) { await this.preserveRecoverableStatus(projectId); throw e }
   }
 
   async polishChapter(projectId: string, chapterNo: number) {
     const project = await projectRepository.findById(projectId)
     if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
     ProjectStateGuard.assertProjectInStatus(project, ['CHAPTER_REVIEWED'], 'polishChapter')
-    try { return await polishGenerator.generate(projectId, chapterNo) } catch (e) { await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED'); throw e }
+    try { return await polishGenerator.generate(projectId, chapterNo) } catch (e) { await this.preserveRecoverableStatus(projectId); throw e }
   }
 
  async acceptChapter(projectId: string, chapterNo: number) {
@@ -207,7 +220,7 @@ export class NovelOrchestrator {
       const parsed = parseAndFixJson(result.rawText)
       if (!parsed.success) {
         await aiLogRepository.create({ projectId, stage: isV2 ? 'continuation_chapter_v2' : 'continuation_chapter', prompt, rawResponse: result.rawText, success: false, errorMessage: 'JSON parse failed', modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
-        await projectRepository.updateStatus(projectId, 'FAILED')
+        await this.preserveRecoverableStatus(projectId)
         throw new AppError(ErrorCode.LLM_JSON_PARSE_FAILED, 'Continuation chapter output parse failed')
       }
       const data = parsed.parsed as any
@@ -230,7 +243,7 @@ export class NovelOrchestrator {
       }
       return await chapterRepository.findByProjectAndNo(projectId, nextChapterNo)
     } catch (e) {
-      if (!(e instanceof AppError)) { await projectRepository.updateStatus(projectId, 'FAILED'); logger.error('Next chapter generation failed: ' + String(e)) }
+      if (!(e instanceof AppError)) { await this.preserveRecoverableStatus(projectId); logger.error('Next chapter generation failed: ' + String(e)) }
       throw e
     }
   }
