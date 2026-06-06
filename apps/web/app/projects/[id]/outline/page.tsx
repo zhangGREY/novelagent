@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, useCallback } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { apiFetch } from "@/lib/api"
 
@@ -12,8 +12,31 @@ const OUTLINE_FIELDS = [
   { key: "characterChange", label: "人物变化", type: "text" },
   { key: "foreshadowing", label: "伏笔", type: "text" },
   { key: "hook", label: "钩子", type: "text" },
-  { key: "expectedWordCount", label: "预期字数", type: "number" },
+  { key: "expectedWordCount", label: "预计字数", type: "number" },
 ] as const
+
+const FILTERS = [
+  { key: "all", label: "全部" },
+  { key: "notGenerated", label: "未生成正文" },
+  { key: "generated", label: "已生成正文" },
+  { key: "accepted", label: "已接受" },
+  { key: "missingConflict", label: "缺冲突" },
+  { key: "missingForeshadowing", label: "缺伏笔" },
+  { key: "missingHook", label: "缺钩子" },
+] as const
+
+function hasText(value: unknown) {
+  return typeof value === "string" && value.trim().length > 0
+}
+
+function FieldLine(props: { label: string; value?: string | number }) {
+  return (
+    <div className="rounded-md border border-slate-700 bg-slate-900/60 p-3">
+      <div className="text-xs text-slate-500">{props.label}</div>
+      <div className="mt-1 text-sm leading-6 text-slate-200">{props.value || "未填写"}</div>
+    </div>
+  )
+}
 
 export default function OutlinePage() {
   const { id } = useParams<{ id: string }>()
@@ -21,73 +44,124 @@ export default function OutlinePage() {
   const [setting, setSetting] = useState<any>(null)
   const [characters, setCharacters] = useState<any[]>([])
   const [outlines, setOutlines] = useState<any[]>([])
+  const [chapters, setChapters] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [generating, setGenerating] = useState("")
   const [error, setError] = useState("")
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editForm, setEditForm] = useState<Record<string, any>>({})
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]["key"]>("all")
+  const [openStages, setOpenStages] = useState<Record<number, boolean>>({ 1: true })
 
   const load = useCallback(async () => {
     setLoading(true)
+    setError("")
     try {
-      const [sData, cData, oData] = await Promise.all([
+      const [sData, cData, oData, chData] = await Promise.all([
         apiFetch("/projects/" + id + "/settings"),
         apiFetch("/projects/" + id + "/characters"),
         apiFetch("/projects/" + id + "/outlines"),
+        apiFetch("/projects/" + id + "/chapters"),
       ])
       setSetting(sData as any)
       setCharacters((cData as any[]) || [])
       setOutlines((oData as any[]) || [])
-    } catch { setError("加载失败") }
-    setLoading(false)
+      setChapters((chData as any[]) || [])
+    } catch (e: any) {
+      setError(e.message || "加载失败")
+    } finally {
+      setLoading(false)
+    }
   }, [id])
 
-  useEffect(() => { load() }, [id, load])
+  useEffect(() => { load() }, [load])
+
+  const chapterByNo = useMemo(() => new Map(chapters.map((chapter) => [Number(chapter.chapterNo), chapter])), [chapters])
+
+  const visibleOutlines = useMemo(() => {
+    return outlines.filter((outline) => {
+      const chapter = chapterByNo.get(Number(outline.chapterNo))
+      if (filter === "notGenerated") return !chapter
+      if (filter === "generated") return Boolean(chapter)
+      if (filter === "accepted") return chapter?.status === "FINAL" || Boolean(chapter?.finalContent)
+      if (filter === "missingConflict") return !hasText(outline.conflict)
+      if (filter === "missingForeshadowing") return !hasText(outline.foreshadowing)
+      if (filter === "missingHook") return !hasText(outline.hook)
+      return true
+    })
+  }, [chapterByNo, filter, outlines])
+
+  const groupedOutlines = useMemo(() => {
+    const groups = new Map<number, any[]>()
+    for (const outline of visibleOutlines) {
+      const stageStart = Math.floor((Number(outline.chapterNo) - 1) / 30) * 30 + 1
+      if (!groups.has(stageStart)) groups.set(stageStart, [])
+      groups.get(stageStart)!.push(outline)
+    }
+    return Array.from(groups.entries()).map(([start, items]) => ({
+      start,
+      end: start + 29,
+      items,
+      plannedCount: outlines.filter((outline) => Number(outline.chapterNo) >= start && Number(outline.chapterNo) <= start + 29).length,
+      generatedCount: chapters.filter((chapter) => Number(chapter.chapterNo) >= start && Number(chapter.chapterNo) <= start + 29).length,
+      acceptedCount: chapters.filter((chapter) => Number(chapter.chapterNo) >= start && Number(chapter.chapterNo) <= start + 29 && (chapter.status === "FINAL" || chapter.finalContent)).length,
+    }))
+  }, [chapters, outlines, visibleOutlines])
 
   const gen = async (stage: string, label: string) => {
-    setGenerating(label); setError("")
+    setGenerating(label)
+    setError("")
     try {
       await apiFetch("/projects/" + id + "/" + stage + "/generate", { method: "POST" })
       await load()
-    } catch (e: any) { setError(e.message) }
-    setGenerating("")
+    } catch (e: any) {
+      setError(e.message || label + "失败")
+    } finally {
+      setGenerating("")
+    }
   }
 
   const extendOutlines = async () => {
     const startChapterNo = outlines.reduce((max, outline) => Math.max(max, Number(outline.chapterNo || 0)), 0) + 1
-    setGenerating("扩展大纲"); setError("")
+    setGenerating("扩展大纲")
+    setError("")
     try {
       await apiFetch("/projects/" + id + "/outlines/extend", {
         method: "POST",
         body: JSON.stringify({ startChapterNo, count: 30 }),
       })
+      setOpenStages((prev) => ({ ...prev, [startChapterNo]: true }))
       await load()
-    } catch (e: any) { setError(e.message || "扩展大纲失败") }
-    setGenerating("")
+    } catch (e: any) {
+      setError(e.message || "扩展大纲失败")
+    } finally {
+      setGenerating("")
+    }
   }
 
   const genChapter = async () => {
-    setGenerating("章节"); setError("")
+    const nextOutline = outlines.find((outline) => !chapterByNo.has(Number(outline.chapterNo))) || outlines[0]
+    if (!nextOutline) return
+    setGenerating("章节")
+    setError("")
     try {
       const data = await apiFetch<any>("/projects/" + id + "/chapters/generate", {
         method: "POST",
-        body: JSON.stringify({ chapterNo: 1 }),
+        body: JSON.stringify({ chapterNo: Number(nextOutline.chapterNo) }),
       })
-      if (data) router.push("/projects/" + id + "/chapters/1")
-    } catch (e: any) { setError(e.message) }
-    setGenerating("")
+      if (data) router.push("/projects/" + id + "/chapters/" + Number(nextOutline.chapterNo))
+    } catch (e: any) {
+      setError(e.message || "生成章节失败")
+    } finally {
+      setGenerating("")
+    }
   }
 
   const startEdit = (outline: any) => {
     setEditingId(outline.id)
     const form: Record<string, any> = {}
-    OUTLINE_FIELDS.forEach((f) => { form[f.key] = outline[f.key] ?? "" })
+    OUTLINE_FIELDS.forEach((field) => { form[field.key] = outline[field.key] ?? "" })
     setEditForm(form)
-  }
-
-  const cancelEdit = () => {
-    setEditingId(null)
-    setEditForm({})
   }
 
   const saveEdit = async (outlineId: string) => {
@@ -104,122 +178,206 @@ export default function OutlinePage() {
     }
   }
 
-  if (loading) return <div className="flex items-center justify-center min-h-screen text-slate-400">加载中...</div>
-
-  if (error && !generating && !editingId) return (
-    <div className="flex flex-col items-center justify-center min-h-screen gap-3">
-      <p className="text-red-400">{error}</p>
-      <button onClick={load} className="px-4 py-2 bg-slate-700 rounded-lg text-sm hover:bg-slate-600">重试</button>
-    </div>
-  )
+  if (loading) {
+    return (
+      <main className="min-h-screen bg-slate-950 p-6 text-slate-100">
+        <div className="mx-auto max-w-6xl rounded-lg border border-slate-800 bg-slate-900 p-8">
+          <div className="h-6 w-48 animate-pulse rounded bg-slate-800" />
+          <div className="mt-6 h-64 animate-pulse rounded bg-slate-800/70" />
+        </div>
+      </main>
+    )
+  }
 
   return (
-    <div className="max-w-4xl mx-auto p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">设定与大纲</h1>
-        <button onClick={() => router.push("/projects/" + id)} className="text-sm text-slate-400 hover:text-slate-200">返回项目</button>
-      </div>
-
-      {error && <p className="text-red-400 text-sm">{error}</p>}
-
-      {/* World Setting */}
-      <section className="bg-slate-800/50 rounded-xl p-5 border border-slate-700 space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-indigo-300">世界观</h2>
-          {!setting && <button onClick={() => gen("settings", "世界观")} disabled={!!generating} className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-sm disabled:bg-slate-600">{generating === "世界观" ? "生成中..." : "生成世界观"}</button>}
+    <main className="min-h-screen bg-slate-950 p-6 text-slate-100">
+      <div className="mx-auto max-w-6xl space-y-6">
+        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <div>
+            <button onClick={() => router.push("/projects/" + id)} className="text-sm text-slate-400 hover:text-slate-200">返回项目工作台</button>
+            <h1 className="mt-2 text-2xl font-semibold">大纲状态与章节规划</h1>
+            <p className="mt-1 text-sm text-slate-400">检查每章的目标、事件、冲突、人物变化、伏笔、钩子和预计字数。</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {characters.length > 0 && outlines.length === 0 && (
+              <button onClick={() => gen("outlines", "大纲")} disabled={!!generating} className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 disabled:bg-slate-700">
+                {generating === "大纲" ? "生成中..." : "生成前 30 章大纲"}
+              </button>
+            )}
+            {outlines.length > 0 && (
+              <button onClick={extendOutlines} disabled={!!generating} className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 disabled:bg-slate-700">
+                {generating === "扩展大纲" ? "扩展中..." : "扩展后续 30 章"}
+              </button>
+            )}
+            {outlines.length > 0 && (
+              <button onClick={genChapter} disabled={!!generating} className="rounded-md border border-slate-700 px-4 py-2 text-sm text-slate-200 hover:bg-slate-900 disabled:text-slate-500">
+                {generating === "章节" ? "生成中..." : "生成下一章正文"}
+              </button>
+            )}
+          </div>
         </div>
-        {setting && (
-          <div className="space-y-2 text-sm">
-            <p><span className="text-slate-400">概述：</span>{setting.worldview}</p>
-            {setting.powerSystem && <p><span className="text-slate-400">力量体系：</span>{setting.powerSystem}</p>}
-            {setting.conflictSource && <p><span className="text-slate-400">核心冲突：</span>{setting.conflictSource}</p>}
+
+        {error && (
+          <div className="rounded-lg border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-100">
+            {error}
           </div>
         )}
-      </section>
 
-      {/* Characters */}
-      <section className="bg-slate-800/50 rounded-xl p-5 border border-slate-700 space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-indigo-300">人物</h2>
-          {setting && characters.length === 0 && <button onClick={() => gen("characters", "人物")} disabled={!!generating} className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-sm disabled:bg-slate-600">{generating === "人物" ? "生成中..." : "生成人物"}</button>}
-        </div>
-        {characters.length === 0 && setting && (
-          <p className="text-sm text-slate-500 text-center py-4">暂无人物数据</p>
-        )}
-        {characters.length > 0 && (
-          <div className="grid grid-cols-2 gap-3">
-            {characters.map((c: any) => (
-              <div key={c.id} className="bg-slate-700/50 rounded-lg p-3 space-y-1">
-                <div className="font-medium">{c.name} <span className="text-xs text-indigo-300">{c.role}</span></div>
-                <div className="text-xs text-slate-400">{c.identity} · {c.personality}</div>
-                <div className="text-xs text-slate-500">目标：{c.goal}</div>
-              </div>
+        <section className="grid gap-4 md:grid-cols-4">
+          <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-4">
+            <div className="text-xs text-slate-500">已规划大纲</div>
+            <div className="mt-1 text-2xl font-semibold">{outlines.length}</div>
+          </div>
+          <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-4">
+            <div className="text-xs text-slate-500">已生成正文</div>
+            <div className="mt-1 text-2xl font-semibold">{chapters.length}</div>
+          </div>
+          <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-4">
+            <div className="text-xs text-slate-500">已接受章节</div>
+            <div className="mt-1 text-2xl font-semibold">{chapters.filter((chapter) => chapter.status === "FINAL" || chapter.finalContent).length}</div>
+          </div>
+          <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-4">
+            <div className="text-xs text-slate-500">当前筛选结果</div>
+            <div className="mt-1 text-2xl font-semibold">{visibleOutlines.length}</div>
+          </div>
+        </section>
+
+        <section className="rounded-lg border border-slate-800 bg-slate-950/70 p-5">
+          <div className="mb-4 flex flex-wrap gap-2">
+            {FILTERS.map((item) => (
+              <button
+                key={item.key}
+                onClick={() => setFilter(item.key)}
+                className={"rounded-full px-3 py-1.5 text-sm " + (filter === item.key ? "bg-indigo-500 text-white" : "bg-slate-800 text-slate-300 hover:bg-slate-700")}
+              >
+                {item.label}
+              </button>
             ))}
           </div>
-        )}
-      </section>
 
-      {/* Outlines */}
-      <section className="bg-slate-800/50 rounded-xl p-5 border border-slate-700 space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-indigo-300">大纲（已规划 {outlines.length} 章）</h2>
-          <div className="flex gap-2">
-            {characters.length > 0 && outlines.length === 0 && <button onClick={() => gen("outlines", "大纲")} disabled={!!generating} className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-sm disabled:bg-slate-600">{generating === "大纲" ? "生成中..." : "生成大纲"}</button>}
-            {outlines.length > 0 && <button onClick={extendOutlines} disabled={!!generating} className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-sm disabled:bg-slate-600">{generating === "扩展大纲" ? "扩展中..." : "扩展后续30章"}</button>}
-          </div>
-        </div>
-        {outlines.length === 0 && characters.length > 0 && (
-          <p className="text-sm text-slate-500 text-center py-4">暂无大纲数据</p>
-        )}
-        {outlines.length > 0 && (
-          <div className="space-y-2 max-h-96 overflow-y-auto">
-            {outlines.map((o: any) => (
-              <div key={o.id} className="bg-slate-700/50 rounded-lg p-3">
-                {editingId === o.id ? (
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-sm font-medium text-indigo-300">编辑第{o.chapterNo}章</span>
-                      <div className="flex gap-2">
-                        <button onClick={() => saveEdit(o.id)} className="px-3 py-1 bg-indigo-600 hover:bg-indigo-500 rounded text-xs font-medium">保存</button>
-                        <button onClick={cancelEdit} className="px-3 py-1 bg-slate-600 hover:bg-slate-500 rounded text-xs font-medium">取消</button>
+          {outlines.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-slate-700 p-8 text-center text-sm text-slate-500">
+              {characters.length === 0 ? "请先生成世界观和人物，再生成大纲。" : "暂无大纲。生成前 30 章大纲后，这里会显示每章的冲突、伏笔和钩子。"}
+            </div>
+          ) : groupedOutlines.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-slate-700 p-8 text-center text-sm text-slate-500">
+              当前筛选没有匹配章节。
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {groupedOutlines.map((group) => {
+                const isOpen = openStages[group.start] !== false
+                return (
+                  <div key={group.start} className="rounded-lg border border-slate-800 bg-slate-900/50">
+                    <button
+                      onClick={() => setOpenStages((prev) => ({ ...prev, [group.start]: !isOpen }))}
+                      className="flex w-full flex-wrap items-center justify-between gap-3 px-4 py-3 text-left"
+                    >
+                      <div>
+                        <div className="font-medium">第 {group.start}-{group.end} 章</div>
+                        <div className="mt-1 text-xs text-slate-500">规划 {group.plannedCount}/30，正文 {group.generatedCount}，已接受 {group.acceptedCount}</div>
                       </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      {OUTLINE_FIELDS.map((f) => (
-                        <div key={f.key}>
-                          <label className="block text-xs text-slate-400 mb-1">{f.label}</label>
-                          <input
-                            type={f.type}
-                            value={editForm[f.key] ?? ""}
-                            onChange={(e) => setEditForm({ ...editForm, [f.key]: f.type === "number" ? Number(e.target.value) : e.target.value })}
-                            className="w-full bg-slate-800 rounded px-2 py-1.5 text-sm border border-indigo-500/50 focus:border-indigo-400 outline-none text-slate-200"
-                          />
-                        </div>
-                      ))}
-                    </div>
+                      <span className="text-sm text-slate-400">{isOpen ? "收起" : "展开"}</span>
+                    </button>
+                    {isOpen && (
+                      <div className="space-y-3 border-t border-slate-800 p-4">
+                        {group.items.map((outline) => {
+                          const chapter = chapterByNo.get(Number(outline.chapterNo))
+                          const accepted = chapter?.status === "FINAL" || Boolean(chapter?.finalContent)
+                          return (
+                            <div key={outline.id} className="rounded-lg border border-slate-800 bg-slate-950/60 p-4">
+                              {editingId === outline.id ? (
+                                <div className="space-y-3">
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-sm font-medium text-indigo-300">编辑第 {outline.chapterNo} 章</span>
+                                    <div className="flex gap-2">
+                                      <button onClick={() => saveEdit(outline.id)} className="rounded bg-indigo-600 px-3 py-1 text-xs font-medium hover:bg-indigo-500">保存</button>
+                                      <button onClick={() => { setEditingId(null); setEditForm({}) }} className="rounded bg-slate-700 px-3 py-1 text-xs font-medium hover:bg-slate-600">取消</button>
+                                    </div>
+                                  </div>
+                                  <div className="grid gap-3 md:grid-cols-2">
+                                    {OUTLINE_FIELDS.map((field) => (
+                                      <label key={field.key} className="block">
+                                        <span className="mb-1 block text-xs text-slate-400">{field.label}</span>
+                                        <input
+                                          type={field.type}
+                                          value={editForm[field.key] ?? ""}
+                                          onChange={(event) => setEditForm({ ...editForm, [field.key]: field.type === "number" ? Number(event.target.value) : event.target.value })}
+                                          className="w-full rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-400"
+                                        />
+                                      </label>
+                                    ))}
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="space-y-3">
+                                  <div className="flex flex-wrap items-start justify-between gap-3">
+                                    <div>
+                                      <div className="font-medium">第 {outline.chapterNo} 章：{outline.chapterTitle}</div>
+                                      <div className="mt-1 flex flex-wrap gap-2 text-xs">
+                                        <span className={chapter ? "rounded bg-blue-500/15 px-2 py-1 text-blue-200" : "rounded bg-slate-800 px-2 py-1 text-slate-400"}>{chapter ? "已生成正文" : "未生成正文"}</span>
+                                        <span className={accepted ? "rounded bg-emerald-500/15 px-2 py-1 text-emerald-200" : "rounded bg-slate-800 px-2 py-1 text-slate-400"}>{accepted ? "已接受" : "未接受"}</span>
+                                        {!hasText(outline.conflict) && <span className="rounded bg-amber-500/15 px-2 py-1 text-amber-200">缺冲突</span>}
+                                        {!hasText(outline.foreshadowing) && <span className="rounded bg-amber-500/15 px-2 py-1 text-amber-200">缺伏笔</span>}
+                                        {!hasText(outline.hook) && <span className="rounded bg-amber-500/15 px-2 py-1 text-amber-200">缺钩子</span>}
+                                      </div>
+                                    </div>
+                                    <button onClick={() => startEdit(outline)} className="rounded-md border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800">编辑</button>
+                                  </div>
+                                  <div className="grid gap-3 md:grid-cols-2">
+                                    <FieldLine label="章节目标" value={outline.chapterGoal} />
+                                    <FieldLine label="主要事件" value={outline.mainEvent} />
+                                    <FieldLine label="冲突" value={outline.conflict} />
+                                    <FieldLine label="人物变化" value={outline.characterChange} />
+                                    <FieldLine label="伏笔" value={outline.foreshadowing} />
+                                    <FieldLine label="钩子" value={outline.hook} />
+                                    <FieldLine label="预计字数" value={outline.expectedWordCount} />
+                                    <FieldLine label="正文状态" value={chapter ? (accepted ? "已接受" : "已生成，待处理") : "未生成"} />
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
                   </div>
-                ) : (
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex-1">
-                      <div className="font-medium text-sm">第{o.chapterNo}章：{o.chapterTitle}</div>
-                      <div className="text-xs text-slate-400 mt-1">{o.chapterGoal}</div>
-                      {o.conflict && <div className="text-xs text-red-300 mt-0.5">冲突：{o.conflict}</div>}
-                    </div>
-                    <button onClick={() => startEdit(o)} className="text-xs text-indigo-400 hover:text-indigo-300 shrink-0">编辑</button>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+                )
+              })}
+            </div>
+          )}
+        </section>
 
-      {/* Generate Chapter */}
-      {outlines.length > 0 && (
-        <button onClick={genChapter} disabled={!!generating} className="w-full py-3 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-600 rounded-lg font-medium transition">
-          {generating === "章节" ? "生成第一章中..." : "生成第一章"}
-        </button>
-      )}
-    </div>
+        <section className="grid gap-4 md:grid-cols-2">
+          <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-5">
+            <h2 className="text-base font-semibold">世界观</h2>
+            {setting ? (
+              <div className="mt-3 space-y-2 text-sm text-slate-300">
+                <p>{setting.worldview}</p>
+                {setting.powerSystem && <p><span className="text-slate-500">力量体系：</span>{setting.powerSystem}</p>}
+                {setting.conflictSource && <p><span className="text-slate-500">核心冲突：</span>{setting.conflictSource}</p>}
+              </div>
+            ) : (
+              <p className="mt-3 text-sm text-slate-500">生成世界观后会在这里展示核心规则。</p>
+            )}
+          </div>
+          <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-5">
+            <h2 className="text-base font-semibold">人物</h2>
+            {characters.length === 0 ? (
+              <p className="mt-3 text-sm text-slate-500">生成人物后会展示主角和关键角色。</p>
+            ) : (
+              <div className="mt-3 grid gap-2">
+                {characters.slice(0, 6).map((character) => (
+                  <div key={character.id} className="rounded-md border border-slate-800 bg-slate-900/70 p-3">
+                    <div className="text-sm font-medium">{character.name} <span className="text-xs text-indigo-300">{character.role}</span></div>
+                    <div className="mt-1 text-xs text-slate-500">{character.goal || character.identity || "未填写目标"}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
+    </main>
   )
 }

@@ -29,15 +29,17 @@ const STATUS_LABEL: Record<string, string> = {
   CHAPTER_POST_PROCESSING_FAILED: "记忆写入失败",
   READY_FOR_NEXT_CHAPTER: "可生成下一章",
   BATCH_GENERATING: "批量生成中",
+  FINAL: "已接受",
 }
 
 const ACTION_LABELS: Record<string, string> = {
+  CONFIGURE_MODEL: "配置模型",
   GENERATE_CONCEPTS: "生成创意方案",
   SELECT_CONCEPT: "选择创意方案",
   GENERATE_SETTING: "生成世界观",
   GENERATE_CHARACTERS: "生成人物卡",
   GENERATE_OUTLINE: "生成大纲",
-  EXTEND_OUTLINE: "生成后续大纲",
+  EXTEND_OUTLINE: "扩展后续大纲",
   GENERATE_CHAPTER: "生成当前章节",
   GENERATE_NEXT_CHAPTER: "生成下一章",
   REVIEW_CHAPTER: "自检当前章节",
@@ -46,8 +48,8 @@ const ACTION_LABELS: Record<string, string> = {
   RETRY_POST_PROCESS: "重试记忆写入",
 }
 
-function statusLabel(status: string) {
-  return STATUS_LABEL[status] || status || "未知状态"
+function statusLabel(status?: string) {
+  return status ? STATUS_LABEL[status] || status : "未生成"
 }
 
 function riskClass(level: DashboardRisk["level"]) {
@@ -83,11 +85,13 @@ function Metric(props: { label: string; value: string | number; hint?: string })
   )
 }
 
-function StepBadge(props: { active?: boolean; label: string }) {
+function StatusRow(props: { label: string; value?: string; tone?: "good" | "warn" | "bad" }) {
+  const color = props.tone === "bad" ? "text-red-300" : props.tone === "warn" ? "text-amber-300" : props.tone === "good" ? "text-emerald-300" : "text-slate-100"
   return (
-    <span className={"rounded-full px-3 py-1 text-xs " + (props.active ? "bg-indigo-500 text-white" : "bg-slate-800 text-slate-400")}>
-      {props.label}
-    </span>
+    <div className="flex items-center justify-between gap-3 border-b border-slate-800 py-2 last:border-b-0">
+      <span className="text-sm text-slate-400">{props.label}</span>
+      <span className={"text-right text-sm font-medium " + color}>{props.value || "未生成"}</span>
+    </div>
   )
 }
 
@@ -128,7 +132,6 @@ export default function ProjectDashboardPage() {
     load()
   }, [load])
 
-  const currentChapterNo = dashboard?.currentChapter?.chapterNo || dashboard?.generationMode.chapterNo || 1
   const canUseModel = Boolean(dashboard?.model.ready)
 
   const runAction = async (label: string, fn: () => Promise<unknown>, redirectTo?: string) => {
@@ -217,8 +220,13 @@ export default function ProjectDashboardPage() {
   if (loading) {
     return (
       <main className="min-h-screen bg-slate-950 px-6 py-10 text-slate-100">
-        <div className="mx-auto max-w-7xl rounded-lg border border-slate-800 bg-slate-900 p-8 text-center text-slate-300">
-          正在加载长篇创作总控台...
+        <div className="mx-auto max-w-7xl rounded-lg border border-slate-800 bg-slate-900 p-8">
+          <div className="h-5 w-48 animate-pulse rounded bg-slate-800" />
+          <div className="mt-6 grid gap-4 md:grid-cols-3">
+            <div className="h-40 animate-pulse rounded bg-slate-800/70" />
+            <div className="h-40 animate-pulse rounded bg-slate-800/70" />
+            <div className="h-40 animate-pulse rounded bg-slate-800/70" />
+          </div>
         </div>
       </main>
     )
@@ -238,6 +246,7 @@ export default function ProjectDashboardPage() {
 
   const primaryDisabled = busyAction !== "" || !dashboard.nextAction.enabled || (!canUseModel && dashboard.nextAction.type !== "CONFIGURE_MODEL")
   const projectTitle = dashboard.project.title || "未命名项目"
+  const nextOutline = dashboard.previews.nextOutline
 
   return (
     <main className="min-h-screen bg-slate-950 text-slate-100">
@@ -261,7 +270,7 @@ export default function ProjectDashboardPage() {
             >
               {projects.map((project) => (
                 <option key={project.id} value={project.id}>
-                  {project.title || "未命名项目"} · {statusLabel(project.status)}
+                  {(project.title || "未命名项目") + " · " + statusLabel(project.status)}
                 </option>
               ))}
             </select>
@@ -279,53 +288,34 @@ export default function ProjectDashboardPage() {
           </div>
         )}
 
-        <div className="grid gap-5 xl:grid-cols-[280px_minmax(0,1fr)_320px]">
-          <Panel title="500 章进度轨道" subtitle="显示当前阶段、复盘节点和长期风险。">
-            <div className="mb-4">
-              <div className="flex items-end justify-between">
-                <div>
-                  <div className="text-3xl font-semibold">{dashboard.longformProgress.acceptedChapterNo}</div>
-                  <div className="text-sm text-slate-400">已接受章节</div>
-                </div>
-                <div className="text-right text-sm text-slate-400">
-                  <div>目标 {dashboard.longformProgress.targetChapterCount} 章</div>
-                  <div>{dashboard.longformProgress.completionPercent}%</div>
-                </div>
+        <div className="grid gap-5 xl:grid-cols-[300px_minmax(0,1fr)_340px]">
+          <Panel title="状态总览" subtitle="这里显示项目、章节、记忆和场景四条状态线。">
+            <StatusRow label="项目流程" value={dashboard.statusMatrix.projectStatusLabel} tone={dashboard.project.status === "FAILED" ? "bad" : "good"} />
+            <StatusRow label="当前阶段" value={statusLabel(dashboard.statusMatrix.currentStage)} />
+            <StatusRow label="章节状态" value={dashboard.statusMatrix.currentChapterStatusLabel} />
+            <StatusRow label="记忆写入" value={dashboard.statusMatrix.postProcessStatus} tone={dashboard.statusMatrix.postProcessStatus === "失败" ? "bad" : "good"} />
+            <StatusRow label="长期记忆" value={dashboard.statusMatrix.memoryStatus} />
+            <StatusRow label="场景生成" value={dashboard.statusMatrix.sceneStatus} />
+
+            <div className="mt-5">
+              <div className="mb-2 flex items-center justify-between text-sm">
+                <span className="text-slate-400">500 章进度</span>
+                <span className="text-slate-200">{dashboard.longformProgress.completionPercent}%</span>
               </div>
-              <div className="mt-3 h-2 rounded-full bg-slate-800">
+              <div className="h-2 rounded-full bg-slate-800">
                 <div className="h-2 rounded-full bg-indigo-500" style={{ width: dashboard.longformProgress.completionPercent + "%" }} />
               </div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {progressStops.map((stop) => (
-                <StepBadge key={stop.label} label={stop.label} active={dashboard.longformProgress.currentPhase === stop.label} />
-              ))}
-            </div>
-            <div className="mt-5 grid gap-2 text-sm">
-              <div className="flex justify-between border-b border-slate-800 pb-2">
-                <span className="text-slate-400">当前章节</span>
-                <span>第 {dashboard.longformProgress.currentChapterNo} 章</span>
-              </div>
-              <div className="flex justify-between border-b border-slate-800 pb-2">
-                <span className="text-slate-400">下一次快照</span>
-                <span>第 {dashboard.longformProgress.nextSnapshotChapter} 章</span>
-              </div>
-              <div className="flex justify-between border-b border-slate-800 pb-2">
-                <span className="text-slate-400">创作分析</span>
-                <span>第 {dashboard.longformProgress.nextCreativeReviewChapter} 章</span>
-              </div>
-              <div className="flex justify-between border-b border-slate-800 pb-2">
-                <span className="text-slate-400">知识库复盘</span>
-                <span>第 {dashboard.longformProgress.nextKnowledgeReviewChapter} 章</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">主线复盘</span>
-                <span>第 {dashboard.longformProgress.nextMainlineReviewChapter} 章</span>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {progressStops.map((stop) => (
+                  <span key={stop.label} className={"rounded-full px-3 py-1 text-xs " + (dashboard.longformProgress.currentPhase === stop.label ? "bg-indigo-500 text-white" : "bg-slate-800 text-slate-400")}>
+                    {stop.label}
+                  </span>
+                ))}
               </div>
             </div>
           </Panel>
 
-          <Panel title="当前章节主操作" subtitle="每次只推进一个关键决策，避免跳过自检、润色和接受。">
+          <Panel title="当前章节主操作" subtitle="每次只推进一个关键动作，避免跳过自检、润色和接受。">
             <div className="rounded-lg border border-indigo-500/30 bg-indigo-500/10 p-5">
               <div className="text-sm text-indigo-200">推荐下一步</div>
               <div className="mt-2 text-2xl font-semibold">{dashboard.nextAction.label}</div>
@@ -366,28 +356,12 @@ export default function ProjectDashboardPage() {
                 </div>
               </div>
               <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-4">
-                <div className="text-sm font-medium text-slate-200">场景级生成摘要</div>
-                <div className="mt-3 grid grid-cols-3 gap-2 text-center text-sm">
-                  <Metric label="规划" value={dashboard.sceneSummary.plannedScenes} />
-                  <Metric label="完成" value={dashboard.sceneSummary.completedScenes} />
-                  <Metric label="失败" value={dashboard.sceneSummary.failedScenes} />
-                </div>
-                <p className="mt-3 text-sm text-slate-400">
-                  {dashboard.sceneSummary.composed ? "场景已合成为章节，可进入自检。" : "场景详情和修复记录在章节详情页展开查看。"}
+                <div className="text-sm font-medium text-slate-200">当前章节</div>
+                <p className="mt-2 text-sm text-slate-400">
+                  {dashboard.currentChapter ? `第 ${dashboard.currentChapter.chapterNo} 章 · ${dashboard.currentChapter.title}` : "尚未生成章节"}
                 </p>
-              </div>
-            </div>
-
-            <div className="mt-5 rounded-lg border border-slate-800 bg-slate-900/70 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <div className="text-sm text-slate-400">当前章节</div>
-                  <div className="mt-1 font-medium text-slate-100">
-                    {dashboard.currentChapter ? `第 ${dashboard.currentChapter.chapterNo} 章 · ${dashboard.currentChapter.title}` : "尚未生成章节"}
-                  </div>
-                </div>
                 {dashboard.currentChapter && (
-                  <Link href={`/projects/${id}/chapters/${dashboard.currentChapter.chapterNo}`} className="rounded-md bg-slate-800 px-3 py-2 text-sm text-slate-100 hover:bg-slate-700">
+                  <Link href={`/projects/${id}/chapters/${dashboard.currentChapter.chapterNo}`} className="mt-3 inline-flex rounded-md bg-slate-800 px-3 py-2 text-sm text-slate-100 hover:bg-slate-700">
                     打开章节详情
                   </Link>
                 )}
@@ -395,7 +369,7 @@ export default function ProjectDashboardPage() {
             </div>
           </Panel>
 
-          <Panel title="质量与记忆风险" subtitle="这里只显示影响能否继续长篇推进的信号。">
+          <Panel title="质量与风险" subtitle="影响能否继续长篇推进的信号会显示在这里。">
             <div className="grid grid-cols-2 gap-3">
               <Metric label="自检分" value={dashboard.qualityRisk.reviewScore ?? "未自检"} />
               <Metric label="经验分" value={dashboard.qualityRisk.experienceScore ?? "未评估"} />
@@ -414,62 +388,114 @@ export default function ProjectDashboardPage() {
                 ))
               )}
             </div>
-            <div className="mt-5 rounded-md border border-slate-800 bg-slate-900/70 p-3 text-sm text-slate-400">
-              <div className="font-medium text-slate-200">记忆状态：{dashboard.memoryHealth.postProcessStatus}</div>
-              <p className="mt-1">{dashboard.memoryHealth.emptyReason || "长期记忆已可用于后续章节上下文。"}</p>
+          </Panel>
+        </div>
+
+        <div className="mt-5 grid gap-5 lg:grid-cols-3">
+          <Panel title="大纲进度" subtitle="按每 30 章检查大纲覆盖、正文生成和接受进度。">
+            <div className="grid grid-cols-3 gap-3">
+              <Metric label="已规划" value={dashboard.outlineProgress.plannedChapterCount} />
+              <Metric label="已生成" value={dashboard.outlineProgress.generatedChapterCount} />
+              <Metric label="已接受" value={dashboard.outlineProgress.acceptedChapterCount} />
+            </div>
+            <div className="mt-4 space-y-3">
+              {dashboard.outlineProgress.stages.map((stage) => (
+                <div key={stage.startChapterNo} className="rounded-md border border-slate-800 bg-slate-900/70 p-3">
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="font-medium text-slate-100">{stage.startChapterNo}-{stage.endChapterNo} 章</span>
+                    <span className={stage.complete ? "text-emerald-300" : "text-amber-300"}>{stage.plannedCount}/30 已规划</span>
+                  </div>
+                  <div className="mt-2 h-1.5 rounded-full bg-slate-800">
+                    <div className="h-1.5 rounded-full bg-indigo-500" style={{ width: Math.min(100, Math.round(stage.plannedCount / 30 * 100)) + "%" }} />
+                  </div>
+                  <div className="mt-2 text-xs text-slate-500">正文 {stage.generatedCount} 章，已接受 {stage.acceptedCount} 章，缺大纲 {stage.missingOutlineCount} 章</div>
+                </div>
+              ))}
+            </div>
+            {!dashboard.outlineProgress.nextOutlineReady && (
+              <div className="mt-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-100">
+                第 {dashboard.outlineProgress.nextChapterNo} 章还没有大纲，请先扩展后续大纲。
+              </div>
+            )}
+          </Panel>
+
+          <Panel title="故事线健康" subtitle="检查冲突、伏笔、钩子是否还能支撑后续章节。">
+            <div className="grid grid-cols-3 gap-3">
+              <Metric label="活跃冲突" value={dashboard.storyHealth.activeConflictCount} />
+              <Metric label="已回收伏笔" value={dashboard.storyHealth.resolvedForeshadowingCount} />
+              <Metric label="废弃伏笔" value={dashboard.storyHealth.abandonedForeshadowingCount} />
+            </div>
+            <div className="mt-4 grid gap-2">
+              <OutlineSignal label="下一章钩子" value={dashboard.storyHealth.nextOutlineHook} />
+              <OutlineSignal label="最近钩子" value={dashboard.storyHealth.latestHook} />
+            </div>
+            <div className="mt-4 rounded-md border border-slate-800 bg-slate-900/70 p-3 text-sm">
+              <div className="font-medium text-slate-200">近期大纲缺口</div>
+              <div className="mt-2 grid grid-cols-3 gap-2 text-center text-xs text-slate-400">
+                <div>缺冲突：{dashboard.storyHealth.recentMissingConflictCount}</div>
+                <div>缺伏笔：{dashboard.storyHealth.recentMissingForeshadowingCount}</div>
+                <div>缺钩子：{dashboard.storyHealth.recentMissingHookCount}</div>
+              </div>
+            </div>
+            <div className="mt-4 space-y-2">
+              <div className="text-sm font-medium text-slate-200">开放伏笔</div>
+              {dashboard.storyHealth.openForeshadowing.length === 0 ? (
+                <p className="rounded-md border border-slate-800 bg-slate-900/70 p-3 text-sm text-slate-500">接受章节后会在这里追踪未回收伏笔。</p>
+              ) : (
+                dashboard.storyHealth.openForeshadowing.slice(0, 5).map((item) => (
+                  <div key={item.id} className="rounded-md border border-slate-800 bg-slate-900/70 p-3 text-sm">
+                    <div className="text-slate-100">{item.content}</div>
+                    <div className="mt-1 text-xs text-slate-500">
+                      埋设：第 {item.createdChapterNo} 章 · 重要度 {item.importance}
+                      {item.expectedResolveChapterNo ? ` · 预计第 ${item.expectedResolveChapterNo} 章回收` : ""}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </Panel>
+
+          <Panel title="记忆写入状态" subtitle="接受章节后，长期记忆会成为后续生成上下文。">
+            <div className="grid grid-cols-2 gap-3">
+              <Metric label="章节摘要" value={dashboard.memoryHealth.summaryCount} />
+              <Metric label="故事事件" value={dashboard.memoryHealth.eventCount} />
+              <Metric label="人物状态" value={dashboard.memoryHealth.characterStateCount} />
+              <Metric label="版本记录" value={dashboard.memoryHealth.chapterVersionCount} />
+              <Metric label="快照" value={dashboard.memoryHealth.snapshotCount} hint={dashboard.memoryHealth.lastSnapshotChapter ? "最近第 " + dashboard.memoryHealth.lastSnapshotChapter + " 章" : undefined} />
+              <Metric label="实时缓存" value={dashboard.memoryHealth.hasLiveStateCache ? "已建立" : "未建立"} />
+            </div>
+            <p className="mt-4 rounded-md border border-slate-800 bg-slate-900/70 p-3 text-sm text-slate-400">
+              {dashboard.memoryHealth.emptyReason || "长期记忆已可用于后续章节上下文。"}
+            </p>
+            <div className="mt-4 grid gap-2 text-sm">
+              <Link href="/knowledge" className="rounded-md border border-slate-800 bg-slate-900 px-3 py-2 text-slate-200 hover:bg-slate-800">知识库：世界设定、人物设定、写作规则</Link>
+              <Link href={`/projects/${id}/outline`} className="rounded-md border border-slate-800 bg-slate-900 px-3 py-2 text-slate-200 hover:bg-slate-800">大纲编辑：冲突、伏笔、钩子</Link>
+              {dashboard.currentChapter && (
+                <Link href={`/projects/${id}/chapters/${dashboard.currentChapter.chapterNo}`} className="rounded-md border border-slate-800 bg-slate-900 px-3 py-2 text-slate-200 hover:bg-slate-800">章节详情：正文、自检、场景、版本</Link>
+              )}
             </div>
           </Panel>
         </div>
 
         <div className="mt-5 grid gap-5 lg:grid-cols-3">
-          <Panel title="创作素材预览" subtitle="只展示当前决策需要看的部分。">
-            <div className="space-y-4">
-              <div>
-                <div className="mb-2 text-sm font-medium text-slate-200">创意方案</div>
-                {dashboard.previews.concepts.length === 0 ? (
-                  <p className="text-sm text-slate-500">生成创意后会在这里选择方向。</p>
-                ) : (
-                  <div className="space-y-2">
-                    {dashboard.previews.concepts.map((concept) => (
-                      <div key={concept.id} className={"rounded-md border p-3 " + (concept.selected ? "border-indigo-400 bg-indigo-500/10" : "border-slate-800 bg-slate-900/70")}>
-                        <div className="flex items-center justify-between gap-3">
-                          <div className="text-sm font-medium text-slate-100">{concept.title}</div>
-                          {!concept.selected && (
-                            <button
-                              onClick={() => runAction("选择创意", () => apiFetch("/projects/" + id + "/concepts/" + concept.id + "/select", { method: "POST" }))}
-                              disabled={busyAction !== "" || dashboard.project.status !== "CONCEPT_GENERATED"}
-                              className="rounded bg-slate-800 px-2 py-1 text-xs text-slate-100 hover:bg-slate-700 disabled:text-slate-500"
-                            >
-                              选择
-                            </button>
-                          )}
-                        </div>
-                        {concept.summary && <p className="mt-2 line-clamp-3 text-xs leading-5 text-slate-400">{concept.summary}</p>}
-                      </div>
-                    ))}
-                  </div>
-                )}
+          <Panel title="下一章大纲" subtitle="生成正文前先确认目标、事件、冲突、伏笔和钩子。">
+            {nextOutline ? (
+              <div className="space-y-3">
+                <div className="rounded-md border border-slate-800 bg-slate-900/70 p-3">
+                  <div className="font-medium text-slate-100">第 {nextOutline.chapterNo} 章 · {nextOutline.chapterTitle}</div>
+                  <p className="mt-2 text-sm leading-6 text-slate-400">{nextOutline.chapterGoal || "未填写章节目标"}</p>
+                </div>
+                <OutlineSignal label="主要事件" value={nextOutline.mainEvent} />
+                <OutlineSignal label="冲突" value={nextOutline.conflict} />
+                <OutlineSignal label="伏笔" value={nextOutline.foreshadowing} />
+                <OutlineSignal label="钩子" value={nextOutline.hook} />
               </div>
-              <div>
-                <div className="mb-2 text-sm font-medium text-slate-200">下一章大纲</div>
-                {dashboard.previews.nextOutline ? (
-                  <div className="rounded-md border border-slate-800 bg-slate-900/70 p-3 text-sm text-slate-300">
-                    <div className="font-medium text-slate-100">第 {dashboard.previews.nextOutline.chapterNo} 章 · {dashboard.previews.nextOutline.chapterTitle}</div>
-                    <p className="mt-2 leading-6">{dashboard.previews.nextOutline.mainEvent || dashboard.previews.nextOutline.chapterGoal || "暂无事件说明"}</p>
-                    <div className="mt-3 grid gap-2">
-                      <OutlineSignal label="冲突" value={dashboard.previews.nextOutline.conflict} />
-                      <OutlineSignal label="伏笔" value={dashboard.previews.nextOutline.foreshadowing} />
-                      <OutlineSignal label="钩子" value={dashboard.previews.nextOutline.hook} />
-                    </div>
-                  </div>
-                ) : (
-                  <p className="text-sm text-slate-500">生成大纲后会出现章节目标、冲突、伏笔和钩子。</p>
-                )}
-              </div>
-            </div>
+            ) : (
+              <p className="rounded-md border border-slate-800 bg-slate-900/70 p-3 text-sm text-slate-500">下一章还没有大纲。扩展后续大纲后，这里会显示章节目标、冲突、伏笔和钩子。</p>
+            )}
           </Panel>
 
-          <Panel title="设定与人物" subtitle="用于确认生成章节前的基础材料。">
+          <Panel title="设定与人物" subtitle="生成章节前用于确认基础材料。">
             {dashboard.previews.worldSetting ? (
               <div className="rounded-md border border-slate-800 bg-slate-900/70 p-3">
                 <div className="text-sm font-medium text-slate-100">世界观</div>
@@ -492,40 +518,22 @@ export default function ProjectDashboardPage() {
             </div>
           </Panel>
 
-          <Panel title="记忆与诊断中心" subtitle="接受章节后生成，默认折叠为摘要。">
-            <div className="grid grid-cols-2 gap-3">
-              <Metric label="章节摘要" value={dashboard.memoryHealth.summaryCount} />
-              <Metric label="故事事件" value={dashboard.memoryHealth.eventCount} />
-              <Metric label="人物状态" value={dashboard.memoryHealth.characterStateCount} />
-              <Metric label="版本记录" value={dashboard.memoryHealth.chapterVersionCount} />
-              <Metric label="快照" value={dashboard.memoryHealth.snapshotCount} hint={dashboard.memoryHealth.lastSnapshotChapter ? "最近第 " + dashboard.memoryHealth.lastSnapshotChapter + " 章" : undefined} />
-              <Metric label="实时缓存" value={dashboard.memoryHealth.hasLiveStateCache ? "已建立" : "未建立"} />
-            </div>
-            <div className="mt-4 grid gap-2 text-sm">
-              <Link href="/knowledge" className="rounded-md border border-slate-800 bg-slate-900 px-3 py-2 text-slate-200 hover:bg-slate-800">知识库：世界设定、人物设定、写作规则</Link>
-              <Link href={`/projects/${id}/outline`} className="rounded-md border border-slate-800 bg-slate-900 px-3 py-2 text-slate-200 hover:bg-slate-800">大纲编辑：章节目标、冲突、伏笔和钩子</Link>
-              {dashboard.currentChapter && (
-                <Link href={`/projects/${id}/chapters/${dashboard.currentChapter.chapterNo}`} className="rounded-md border border-slate-800 bg-slate-900 px-3 py-2 text-slate-200 hover:bg-slate-800">章节详情：正文、自检、场景、版本恢复</Link>
-              )}
-            </div>
-            <div className="mt-4">
-              <div className="mb-2 text-sm font-medium text-slate-200">最近 AI 日志</div>
-              {dashboard.previews.latestLogs.length === 0 ? (
-                <p className="text-sm text-slate-500">暂无生成日志。</p>
-              ) : (
-                <div className="space-y-2">
-                  {dashboard.previews.latestLogs.map((log) => (
-                    <div key={log.id} className="rounded-md border border-slate-800 bg-slate-900/70 p-2 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className={log.success ? "text-emerald-300" : "text-red-300"}>{log.stage}</span>
-                        <span className="text-slate-500">{formatDate(log.createdAt)}</span>
-                      </div>
-                      {log.errorMessage && <div className="mt-1 text-red-200">{log.errorMessage}</div>}
+          <Panel title="最近 AI 日志" subtitle="失败和耗时会保留在这里，便于排查模型输出。">
+            {dashboard.previews.latestLogs.length === 0 ? (
+              <p className="text-sm text-slate-500">暂无生成日志。</p>
+            ) : (
+              <div className="space-y-2">
+                {dashboard.previews.latestLogs.map((log) => (
+                  <div key={log.id} className="rounded-md border border-slate-800 bg-slate-900/70 p-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={log.success ? "text-emerald-300" : "text-red-300"}>{log.stage}</span>
+                      <span className="text-slate-500">{formatDate(log.createdAt)}</span>
                     </div>
-                  ))}
-                </div>
-              )}
-            </div>
+                    {log.errorMessage && <div className="mt-1 text-red-200">{log.errorMessage}</div>}
+                  </div>
+                ))}
+              </div>
+            )}
           </Panel>
         </div>
       </div>

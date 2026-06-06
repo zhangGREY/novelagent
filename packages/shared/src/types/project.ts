@@ -106,6 +106,60 @@ export interface SceneGenerationSummary {
   latestStatus?: string
 }
 
+export interface OutlineStageProgress {
+  startChapterNo: number
+  endChapterNo: number
+  plannedCount: number
+  generatedCount: number
+  acceptedCount: number
+  missingOutlineCount: number
+  complete: boolean
+}
+
+export interface OutlineProgressSummary {
+  plannedChapterCount: number
+  generatedChapterCount: number
+  acceptedChapterCount: number
+  nextChapterNo: number
+  nextOutlineReady: boolean
+  stages: OutlineStageProgress[]
+}
+
+export interface WorkflowStatusMatrix {
+  projectStatus: string
+  projectStatusLabel: string
+  currentStage: string
+  currentChapterStatus?: string
+  currentChapterStatusLabel?: string
+  postProcessStatus: string
+  memoryStatus: string
+  sceneStatus: string
+}
+
+export interface ForeshadowingStatusItem {
+  id: string
+  content: string
+  status: string
+  importance: number
+  createdChapterNo: number
+  expectedResolveChapterNo?: number
+  resolvedChapterNo?: number
+  relatedCharacters?: string
+}
+
+export interface StoryHealthSummary {
+  activeConflictCount: number
+  activeConflicts: Array<{ title: string; status?: string; detail?: string; chapterNo?: number }>
+  openForeshadowing: ForeshadowingStatusItem[]
+  resolvedForeshadowingCount: number
+  abandonedForeshadowingCount: number
+  latestHook?: string
+  nextOutlineHook?: string
+  recentMissingConflictCount: number
+  recentMissingHookCount: number
+  recentMissingForeshadowingCount: number
+}
+
 export interface DashboardDto {
   project: ProjectDto
   model: {
@@ -133,6 +187,9 @@ export interface DashboardDto {
   memoryHealth: MemoryHealthSummary
   generationMode: GenerationModeRecommendation
   sceneSummary: SceneGenerationSummary
+  outlineProgress: OutlineProgressSummary
+  statusMatrix: WorkflowStatusMatrix
+  storyHealth: StoryHealthSummary
   risks: DashboardRiskDto[]
   previews: {
     concepts: Array<{ id: string; title: string; selected: boolean; summary?: string }>

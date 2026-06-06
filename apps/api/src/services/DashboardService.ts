@@ -11,6 +11,46 @@ import { AppError, ErrorCode } from '../utils/errors'
 import { llmConfigStore } from './LLMConfigStore'
 
 const TARGET_CHAPTER_COUNT = 500
+const OUTLINE_STAGE_SIZE = 30
+
+const STATUS_LABELS: Record<string, string> = {
+  INIT: '待开始',
+  FAILED: '生成失败',
+  CONCEPT_GENERATING: '创意生成中',
+  CONCEPT_GENERATED: '待选择创意',
+  CONCEPT_SELECTED: '创意已选择',
+  SETTING_GENERATING: '世界观生成中',
+  SETTING_GENERATED: '世界观已完成',
+  CHARACTER_GENERATING: '人物生成中',
+  CHARACTER_GENERATED: '人物已完成',
+  OUTLINE_GENERATING: '大纲生成中',
+  OUTLINE_GENERATED: '大纲已完成',
+  CHAPTER_GENERATING: '章节生成中',
+  CHAPTER_GENERATED: '待自检',
+  CHAPTER_REVIEWING: '自检中',
+  CHAPTER_REVIEWED: '待润色',
+  CHAPTER_POLISHING: '润色中',
+  CHAPTER_POLISHED: '待接受',
+  CHAPTER_POST_PROCESSING: '记忆写入中',
+  CHAPTER_POST_PROCESSING_FAILED: '记忆写入失败',
+  READY_FOR_NEXT_CHAPTER: '可生成下一章',
+  BATCH_GENERATING: '批量生成中',
+  FINAL: '已接受',
+}
+
+function statusLabel(status?: string) {
+  return status ? STATUS_LABELS[status] || status : '未生成'
+}
+
+function parseJsonField(value: any, fallback: any) {
+  if (!value) return fallback
+  if (typeof value !== 'string') return value
+  try {
+    return JSON.parse(value)
+  } catch {
+    return fallback
+  }
+}
 
 function toProjectDto(project: any): ProjectDto {
   return {
@@ -82,41 +122,40 @@ function getNextAction(input: {
   hasOutline: boolean
   currentChapterNo: number
   targetChapterNo: number
-  hasCurrentChapter: boolean
   hasTargetOutline: boolean
 }): NextBestAction {
   const { project } = input
   if (!input.modelReady) {
-    return action('CONFIGURE_MODEL', '配置并测试模型', '先确认模型连接可用，再开始真实生成。', true, '/settings')
+    return action('CONFIGURE_MODEL', '配置并测试模型', '先确认大模型连接可用，再开始真实生成。', true, '/settings')
   }
   if (!input.hasConcepts || project.status === 'INIT' || project.status === 'FAILED') {
-    return action('GENERATE_CONCEPTS', '生成创意方案', '系统会根据项目题材、风格和种子想法生成候选创意。')
+    return action('GENERATE_CONCEPTS', '生成创意方案', '根据题材、风格、篇幅和种子想法生成候选创意。')
   }
   if (!input.hasSelectedConcept || project.status === 'CONCEPT_GENERATED') {
-    return action('SELECT_CONCEPT', '选择创意方案', '先确认主卖点和主角方向，再继续生成世界观。')
+    return action('SELECT_CONCEPT', '选择创意方案', '先确定主卖点、主角方向和主线冲突，再生成世界观。')
   }
   if (!input.hasSetting || project.status === 'CONCEPT_SELECTED') {
-    return action('GENERATE_SETTING', '生成世界观', '补齐世界规则、力量体系、阵营和冲突来源。')
+    return action('GENERATE_SETTING', '生成世界观', '补齐世界规则、力量体系、阵营关系和冲突来源。')
   }
   if (!input.hasCharacters || project.status === 'SETTING_GENERATED') {
-    return action('GENERATE_CHARACTERS', '生成人物卡', '生成主角、关键配角和反派的人设与成长线。')
+    return action('GENERATE_CHARACTERS', '生成人物卡', '生成主角、关键配角、反派和成长线。')
   }
   if (!input.hasOutline || project.status === 'CHARACTER_GENERATED') {
-    return action('GENERATE_OUTLINE', '生成大纲', '生成章节路线，后续每章会按大纲推进。')
+    return action('GENERATE_OUTLINE', '生成前 30 章大纲', '先生成第一批章节路线，后续每 30 章继续扩展。')
   }
   if (project.status === 'OUTLINE_GENERATED') {
     if (!input.hasTargetOutline) {
-      return action('EXTEND_OUTLINE', '生成后续大纲', '下一章还没有大纲，请先扩展后续章节路线。', true, undefined, {
+      return action('EXTEND_OUTLINE', '扩展后续大纲', '下一章还没有大纲，请先生成下一批章节路线。', true, undefined, {
         startChapterNo: input.targetChapterNo,
-        count: 30,
+        count: OUTLINE_STAGE_SIZE,
       })
     }
-    return action('GENERATE_CHAPTER', '生成当前章节', '建议先看本章大纲，再选择普通或场景级生成。', true, undefined, {
+    return action('GENERATE_CHAPTER', '生成当前章节', '建议先检查本章大纲的冲突、伏笔和钩子，再选择普通或场景级生成。', true, undefined, {
       chapterNo: input.targetChapterNo,
     })
   }
   if (project.status === 'CHAPTER_GENERATED') {
-    return action('REVIEW_CHAPTER', '自检当前章节', '检查人物一致性、世界观、节奏、爽点、伏笔和结尾钩子。', true, undefined, {
+    return action('REVIEW_CHAPTER', '自检当前章节', '检查人物、世界观、节奏、冲突、卖点、伏笔和结尾钩子。', true, undefined, {
       chapterNo: input.currentChapterNo,
     })
   }
@@ -124,25 +163,25 @@ function getNextAction(input: {
     return action('POLISH_CHAPTER', '润色当前章节', '根据自检问题生成优化版正文。', true, undefined, { chapterNo: input.currentChapterNo })
   }
   if (project.status === 'CHAPTER_POLISHED') {
-    return action('ACCEPT_CHAPTER', '接受并写入记忆', '接受后会写入摘要、事件、人物状态、伏笔、时间态和版本。', true, undefined, {
+    return action('ACCEPT_CHAPTER', '接受并写入记忆', '接受后写入摘要、事件、人物状态、伏笔、时间态和版本。', true, undefined, {
       chapterNo: input.currentChapterNo,
     })
   }
   if (project.status === 'CHAPTER_POST_PROCESSING_FAILED') {
-    return action('RETRY_POST_PROCESS', '重试记忆写入', '章节正文已完成，但长期记忆写入失败，需要先重试。', true, undefined, {
+    return action('RETRY_POST_PROCESS', '重试记忆写入', '正文已完成，但长期记忆写入失败，需要先重试。', true, undefined, {
       chapterNo: input.currentChapterNo,
     })
   }
   if (project.status === 'READY_FOR_NEXT_CHAPTER') {
     if (!input.hasTargetOutline) {
-      return action('EXTEND_OUTLINE', '生成后续大纲', '下一章还没有大纲，请先生成下一批章节路线，再继续正文。', true, undefined, {
+      return action('EXTEND_OUTLINE', '扩展后续大纲', '下一章还没有大纲，请先生成下一批章节路线，再继续正文。', true, undefined, {
         startChapterNo: input.targetChapterNo,
-        count: 30,
+        count: OUTLINE_STAGE_SIZE,
       })
     }
     return action('GENERATE_NEXT_CHAPTER', '生成下一章', '继续按大纲推进下一章，生成后再自检、润色和接受。')
   }
-  return action('VIEW_DETAILS', '查看当前详情', '当前状态需要查看深度页面确认。', true, `/projects/${project.id}/chapters/${input.currentChapterNo}`)
+  return action('VIEW_DETAILS', '查看当前详情', '当前状态需要进入深度页面确认。', true, `/projects/${project.id}/chapters/${input.currentChapterNo}`)
 }
 
 function recommendMode(outline: any, chapterNo: number): GenerationModeRecommendation {
@@ -156,10 +195,10 @@ function recommendMode(outline: any, chapterNo: number): GenerationModeRecommend
   const keywords = ['大战', '战斗', '决战', '高潮', '反转', '对峙', '秘境', '地图', '完结', '揭露', '危机', '追杀', '拍卖']
   const reasons: string[] = []
   if (chapterNo === 1) reasons.push('第一章承担开篇钩子和读者留存，建议拆成场景打磨。')
-  if (chapterNo % 50 === 0) reasons.push('阶段节点适合使用场景级生成，方便做冲突和伏笔收束。')
+  if (chapterNo % 50 === 0) reasons.push('阶段节点适合使用场景级生成，便于控制冲突和伏笔收束。')
   if (outline?.expectedWordCount && outline.expectedWordCount >= 3000) reasons.push('预计字数较长，场景级生成更容易控制节奏。')
   const matched = keywords.filter((keyword) => haystack.includes(keyword))
-  if (matched.length > 0) reasons.push(`大纲包含高复杂度关键词：${matched.slice(0, 3).join('、')}。`)
+  if (matched.length > 0) reasons.push('大纲包含高复杂度关键词：' + matched.slice(0, 3).join('、') + '。')
   if (reasons.length === 0) reasons.push('本章复杂度较低，普通生成更快，适合过渡章或信息推进章。')
   const recommendedMode = reasons.some((item) => !item.includes('普通生成更快')) ? 'scene' : 'normal'
   return {
@@ -167,6 +206,64 @@ function recommendMode(outline: any, chapterNo: number): GenerationModeRecommend
     label: recommendedMode === 'scene' ? '建议使用场景级生成' : '建议使用普通生成',
     reasons,
     chapterNo,
+  }
+}
+
+function buildOutlineProgress(input: {
+  outlines: any[]
+  chapters: any[]
+  acceptedChapterNo: number
+  generatedChapterNo: number
+  targetChapterNo: number
+}) {
+  const plannedSet = new Set(input.outlines.map((outline) => Number(outline.chapterNo)))
+  const generatedSet = new Set(input.chapters.map((chapter) => Number(chapter.chapterNo)))
+  const acceptedSet = new Set(
+    input.chapters
+      .filter((chapter) => chapter.status === 'FINAL' || Boolean(chapter.finalContent))
+      .map((chapter) => Number(chapter.chapterNo)),
+  )
+  const maxPlanned = input.outlines.reduce((max, outline) => Math.max(max, Number(outline.chapterNo || 0)), 0)
+  const maxVisible = Math.max(OUTLINE_STAGE_SIZE, maxPlanned, input.targetChapterNo)
+  const stageCount = Math.ceil(maxVisible / OUTLINE_STAGE_SIZE)
+  const stages = Array.from({ length: stageCount }).map((_, index) => {
+    const startChapterNo = index * OUTLINE_STAGE_SIZE + 1
+    const endChapterNo = Math.min((index + 1) * OUTLINE_STAGE_SIZE, TARGET_CHAPTER_COUNT)
+    let plannedCount = 0
+    let generatedCount = 0
+    let acceptedCount = 0
+    for (let chapterNo = startChapterNo; chapterNo <= endChapterNo; chapterNo += 1) {
+      if (plannedSet.has(chapterNo)) plannedCount += 1
+      if (generatedSet.has(chapterNo)) generatedCount += 1
+      if (acceptedSet.has(chapterNo)) acceptedCount += 1
+    }
+    return {
+      startChapterNo,
+      endChapterNo,
+      plannedCount,
+      generatedCount,
+      acceptedCount,
+      missingOutlineCount: OUTLINE_STAGE_SIZE - plannedCount,
+      complete: plannedCount >= OUTLINE_STAGE_SIZE,
+    }
+  })
+  return {
+    plannedChapterCount: plannedSet.size,
+    generatedChapterCount: Math.max(generatedSet.size, input.generatedChapterNo),
+    acceptedChapterCount: Math.max(acceptedSet.size, input.acceptedChapterNo),
+    nextChapterNo: input.targetChapterNo,
+    nextOutlineReady: plannedSet.has(input.targetChapterNo),
+    stages,
+  }
+}
+
+function normalizeConflict(item: any) {
+  if (!item) return null
+  return {
+    title: item.title || item.name || item.eventType || '未命名冲突',
+    status: item.status,
+    detail: item.detail || item.description,
+    chapterNo: item.chapterNo,
   }
 }
 
@@ -179,6 +276,10 @@ function buildRisks(input: {
   openForeshadowingCount: number
   acceptedChapterNo: number
   hasMemory: boolean
+  nextOutlineReady: boolean
+  recentMissingConflictCount: number
+  recentMissingHookCount: number
+  recentMissingForeshadowingCount: number
 }): DashboardRiskDto[] {
   const risks: DashboardRiskDto[] = []
   if (!input.modelReady) {
@@ -197,32 +298,54 @@ function buildRisks(input: {
       actionLabel: '重试后处理',
     })
   }
+  if (!input.nextOutlineReady) {
+    risks.push({
+      level: 'warning',
+      title: '下一章缺少大纲',
+      description: '需要先扩展后续大纲，再继续生成正文。',
+      actionLabel: '扩展大纲',
+    })
+  }
   if (input.reviewScore !== undefined && input.reviewScore !== null && input.reviewScore < 75) {
     risks.push({
       level: 'warning',
       title: '自检分偏低',
-      description: `最近章节自检分 ${input.reviewScore}，建议先润色或重写关键段落。`,
+      description: '最近章节自检分 ' + input.reviewScore + '，建议先润色或重写关键段落。',
     })
   }
   if (input.experienceScore !== undefined && input.experienceScore !== null && input.experienceScore < 75) {
     risks.push({
       level: 'warning',
       title: '经验评分偏低',
-      description: `最近章节经验分 ${input.experienceScore}，爽点、冲突或商业节奏可能不足。`,
+      description: '爽点、冲突或商业节奏可能不足。',
     })
   }
   if (input.tensionScore !== undefined && input.tensionScore !== null && input.tensionScore < 55) {
     risks.push({
       level: 'warning',
       title: '张力偏弱',
-      description: `最近张力值 ${input.tensionScore}，可以补充冲突、危机或结尾钩子。`,
+      description: '可以补充冲突、危机或结尾钩子。',
     })
   }
   if (input.openForeshadowingCount >= 12) {
     risks.push({
       level: 'warning',
       title: '未回收伏笔较多',
-      description: `当前还有 ${input.openForeshadowingCount} 个开放伏笔，长篇继续推进前建议安排回收。`,
+      description: '当前还有 ' + input.openForeshadowingCount + ' 个开放伏笔，建议安排回收节奏。',
+    })
+  }
+  if (input.recentMissingConflictCount >= 3) {
+    risks.push({
+      level: 'warning',
+      title: '近期大纲缺冲突',
+      description: '最近大纲中有多章没有填写冲突，可能导致章节推进变平。',
+    })
+  }
+  if (input.recentMissingHookCount >= 3) {
+    risks.push({
+      level: 'warning',
+      title: '近期大纲缺钩子',
+      description: '最近大纲中有多章没有结尾钩子，可能影响追读。',
     })
   }
   if (input.acceptedChapterNo > 0 && input.acceptedChapterNo % 25 === 0) {
@@ -246,7 +369,7 @@ function buildRisks(input: {
       description: '接受章节后才会生成摘要、事件、人物状态、伏笔和时间态。',
     })
   }
-  return risks.slice(0, 5)
+  return risks.slice(0, 7)
 }
 
 export class DashboardService {
@@ -276,6 +399,8 @@ export class DashboardService {
     const targetChapterNo = project.status === 'READY_FOR_NEXT_CHAPTER' ? Math.max(1, acceptedChapterNo + 1) : currentChapterNo
     const currentChapter = project.chapters.find((chapter) => chapter.chapterNo === currentChapterNo)
     const nextOutline = project.outlines.find((outline) => outline.chapterNo === targetChapterNo)
+    const recentOutlines = project.outlines
+      .filter((outline) => outline.chapterNo >= Math.max(1, targetChapterNo - 5) && outline.chapterNo <= targetChapterNo + 5)
 
     const [
       latestReview,
@@ -284,12 +409,15 @@ export class DashboardService {
       summaryCount,
       eventCount,
       characterStateCount,
-      openForeshadowingCount,
+      openForeshadowingItems,
       resolvedForeshadowingCount,
+      abandonedForeshadowingCount,
       snapshotCount,
       latestSnapshot,
       chapterVersionCount,
       liveStateCache,
+      temporalState,
+      recentConflictEvents,
       plannedScenes,
       draftedScenes,
       latestLoopRun,
@@ -313,12 +441,26 @@ export class DashboardService {
       prisma.chapterSummary.count({ where: { projectId } }),
       prisma.storyEvent.count({ where: { projectId } }),
       prisma.characterState.count({ where: { projectId } }),
-      prisma.foreshadowingItem.count({ where: { projectId, status: 'OPEN' } }),
+      prisma.foreshadowingItem.findMany({
+        where: { projectId, status: 'OPEN' },
+        orderBy: [{ importance: 'desc' }, { createdChapterNo: 'asc' }],
+        take: 20,
+      }),
       prisma.foreshadowingItem.count({ where: { projectId, status: 'RESOLVED' } }),
+      prisma.foreshadowingItem.count({ where: { projectId, status: 'ABANDONED' } }),
       prisma.stateSnapshot.count({ where: { projectId } }),
       prisma.stateSnapshot.findFirst({ where: { projectId }, orderBy: { chapterNo: 'desc' } }),
       prisma.chapterVersion.count({ where: { projectId } }),
       prisma.liveStateCache.findUnique({ where: { projectId } }),
+      prisma.temporalState.findUnique({ where: { projectId } }),
+      prisma.eventLog.findMany({
+        where: {
+          projectId,
+          eventType: { in: ['CONFLICT_START', 'CONFLICT_ESCALATE', 'CONFLICT_RESOLVE'] },
+        },
+        orderBy: { chapterNo: 'desc' },
+        take: 10,
+      }),
       prisma.scenePlan.count({ where: { projectId, chapterNo: targetChapterNo } }),
       prisma.sceneDraft.count({ where: { projectId, chapterNo: targetChapterNo } }),
       prisma.sceneLoopRun.findFirst({
@@ -355,6 +497,14 @@ export class DashboardService {
       project.lastAcceptedChapterNo = Math.max(acceptedChapterNo, currentChapterNo)
     }
 
+    const outlineProgress = buildOutlineProgress({
+      outlines: project.outlines,
+      chapters: project.chapters,
+      acceptedChapterNo,
+      generatedChapterNo,
+      targetChapterNo,
+    })
+
     const nextAction = getNextAction({
       project,
       modelReady,
@@ -365,22 +515,45 @@ export class DashboardService {
       hasOutline: project.outlines.length > 0,
       currentChapterNo,
       targetChapterNo,
-      hasCurrentChapter: Boolean(currentChapter),
       hasTargetOutline: Boolean(nextOutline),
     })
 
-    const hasMemory = summaryCount + eventCount + characterStateCount + openForeshadowingCount + resolvedForeshadowingCount > 0
+    const hasMemory = summaryCount + eventCount + characterStateCount + openForeshadowingItems.length + resolvedForeshadowingCount > 0
+    const parsedTemporalConflicts = parseJsonField(temporalState?.activeConflicts, [])
+      .map(normalizeConflict)
+      .filter(Boolean)
+    const eventConflicts = recentConflictEvents.map((event) => normalizeConflict({
+      title: event.title,
+      status: event.eventType === 'CONFLICT_RESOLVE' ? 'resolved' : 'active',
+      detail: event.detail,
+      chapterNo: event.chapterNo,
+    })).filter(Boolean)
+    const activeConflicts = parsedTemporalConflicts.length > 0 ? parsedTemporalConflicts : eventConflicts.filter((item) => item?.status !== 'resolved')
+    const recentMissingConflictCount = recentOutlines.filter((outline) => !outline.conflict?.trim()).length
+    const recentMissingHookCount = recentOutlines.filter((outline) => !outline.hook?.trim()).length
+    const recentMissingForeshadowingCount = recentOutlines.filter((outline) => !outline.foreshadowing?.trim()).length
+    const latestOutlineWithHook = [...project.outlines].reverse().find((outline) => outline.chapterNo <= targetChapterNo && outline.hook?.trim())
+
     const risks = buildRisks({
       projectStatus: project.status,
       modelReady,
       reviewScore: latestReview?.overallScore,
       experienceScore: latestExperience?.overallScore,
       tensionScore: latestTension?.overallTension,
-      openForeshadowingCount,
+      openForeshadowingCount: openForeshadowingItems.length,
       acceptedChapterNo,
       hasMemory,
+      nextOutlineReady: outlineProgress.nextOutlineReady,
+      recentMissingConflictCount,
+      recentMissingHookCount,
+      recentMissingForeshadowingCount,
     })
     const issues = risks.filter((risk) => risk.level !== 'info').map((risk) => risk.title)
+    const sceneStatus = plannedScenes === 0
+      ? '未规划'
+      : latestComposition
+        ? '已合成'
+        : latestLoopRun?.status || '规划中'
 
     return {
       project: toProjectDto(project),
@@ -406,7 +579,7 @@ export class DashboardService {
         : undefined,
       nextAction,
       secondaryActions: [
-        action('OPEN_OUTLINE', '查看大纲', '编辑章节目标、冲突和钩子。', true, `/projects/${projectId}/outline`),
+        action('OPEN_OUTLINE', '查看大纲', '编辑章节目标、冲突、伏笔和钩子。', true, `/projects/${projectId}/outline`),
         action('OPEN_KNOWLEDGE', '补充知识库', '添加世界设定、人物禁忌、阶段目标和风格样本。', true, '/knowledge'),
         currentChapter
           ? action(
@@ -423,7 +596,7 @@ export class DashboardService {
         reviewScore: latestReview?.overallScore ?? undefined,
         experienceScore: latestExperience?.overallScore ?? undefined,
         tensionScore: latestTension?.overallTension ?? undefined,
-        openForeshadowingCount,
+        openForeshadowingCount: openForeshadowingItems.length,
         needsAttention: risks.some((risk) => risk.level === 'warning' || risk.level === 'danger'),
         issues,
       },
@@ -432,7 +605,7 @@ export class DashboardService {
         summaryCount,
         eventCount,
         characterStateCount,
-        openForeshadowingCount,
+        openForeshadowingCount: openForeshadowingItems.length,
         resolvedForeshadowingCount,
         snapshotCount,
         lastSnapshotChapter: latestSnapshot?.chapterNo,
@@ -451,6 +624,44 @@ export class DashboardService {
         failedScenes: latestLoopRun?.failedScenes ?? 0,
         composed: Boolean(latestComposition),
         latestStatus: latestLoopRun?.status,
+      },
+      outlineProgress,
+      statusMatrix: {
+        projectStatus: project.status,
+        projectStatusLabel: statusLabel(project.status),
+        currentStage: project.currentStage,
+        currentChapterStatus: currentChapter?.status,
+        currentChapterStatusLabel: statusLabel(currentChapter?.status),
+        postProcessStatus: project.status === 'CHAPTER_POST_PROCESSING_FAILED'
+          ? '失败'
+          : project.status === 'CHAPTER_POST_PROCESSING'
+            ? '写入中'
+            : hasMemory
+              ? '正常'
+              : '未生成',
+        memoryStatus: hasMemory ? '已写入' : '接受章节后生成',
+        sceneStatus,
+      },
+      storyHealth: {
+        activeConflictCount: activeConflicts.length,
+        activeConflicts: activeConflicts.slice(0, 8),
+        openForeshadowing: openForeshadowingItems.map((item) => ({
+          id: item.id,
+          content: item.content,
+          status: item.status,
+          importance: item.importance,
+          createdChapterNo: item.createdChapterNo,
+          expectedResolveChapterNo: item.expectedResolveChapterNo ?? undefined,
+          resolvedChapterNo: item.resolvedChapterNo ?? undefined,
+          relatedCharacters: item.relatedCharacters ?? undefined,
+        })),
+        resolvedForeshadowingCount,
+        abandonedForeshadowingCount,
+        latestHook: latestOutlineWithHook?.hook ?? undefined,
+        nextOutlineHook: nextOutline?.hook ?? undefined,
+        recentMissingConflictCount,
+        recentMissingHookCount,
+        recentMissingForeshadowingCount,
       },
       risks,
       previews: {
