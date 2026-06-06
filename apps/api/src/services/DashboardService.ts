@@ -81,7 +81,9 @@ function getNextAction(input: {
   hasCharacters: boolean
   hasOutline: boolean
   currentChapterNo: number
+  targetChapterNo: number
   hasCurrentChapter: boolean
+  hasTargetOutline: boolean
 }): NextBestAction {
   const { project } = input
   if (!input.modelReady) {
@@ -102,9 +104,15 @@ function getNextAction(input: {
   if (!input.hasOutline || project.status === 'CHARACTER_GENERATED') {
     return action('GENERATE_OUTLINE', '生成大纲', '生成章节路线，后续每章会按大纲推进。')
   }
-  if (project.status === 'OUTLINE_GENERATED' || (!input.hasCurrentChapter && input.hasOutline)) {
+  if (project.status === 'OUTLINE_GENERATED') {
+    if (!input.hasTargetOutline) {
+      return action('EXTEND_OUTLINE', '生成后续大纲', '下一章还没有大纲，请先扩展后续章节路线。', true, undefined, {
+        startChapterNo: input.targetChapterNo,
+        count: 30,
+      })
+    }
     return action('GENERATE_CHAPTER', '生成当前章节', '建议先看本章大纲，再选择普通或场景级生成。', true, undefined, {
-      chapterNo: input.currentChapterNo,
+      chapterNo: input.targetChapterNo,
     })
   }
   if (project.status === 'CHAPTER_GENERATED') {
@@ -126,6 +134,12 @@ function getNextAction(input: {
     })
   }
   if (project.status === 'READY_FOR_NEXT_CHAPTER') {
+    if (!input.hasTargetOutline) {
+      return action('EXTEND_OUTLINE', '生成后续大纲', '下一章还没有大纲，请先生成下一批章节路线，再继续正文。', true, undefined, {
+        startChapterNo: input.targetChapterNo,
+        count: 30,
+      })
+    }
     return action('GENERATE_NEXT_CHAPTER', '生成下一章', '继续按大纲推进下一章，生成后再自检、润色和接受。')
   }
   return action('VIEW_DETAILS', '查看当前详情', '当前状态需要查看深度页面确认。', true, `/projects/${project.id}/chapters/${input.currentChapterNo}`)
@@ -251,16 +265,17 @@ export class DashboardService {
 
     const settings = await llmConfigStore.getActiveConfig()
     const modelReady = settings.provider === 'mock' || Boolean(settings.apiKey)
-    const acceptedChapterNo = project.chapters
+    const acceptedChapterNoFromChapters = project.chapters
       .filter((chapter) => chapter.status === 'FINAL' || Boolean(chapter.finalContent))
       .reduce((max, chapter) => Math.max(max, chapter.chapterNo), 0)
-    const generatedChapterNo = project.chapters.reduce((max, chapter) => Math.max(max, chapter.chapterNo), 0)
+    const acceptedChapterNo = project.status === 'READY_FOR_NEXT_CHAPTER'
+      ? Math.max(acceptedChapterNoFromChapters, project.lastAcceptedChapterNo || 0)
+      : acceptedChapterNoFromChapters
+    const generatedChapterNo = Math.max(project.chapters.reduce((max, chapter) => Math.max(max, chapter.chapterNo), 0), project.lastGeneratedChapterNo || 0)
     const currentChapterNo = Math.max(1, generatedChapterNo || acceptedChapterNo + 1)
+    const targetChapterNo = project.status === 'READY_FOR_NEXT_CHAPTER' ? Math.max(1, acceptedChapterNo + 1) : currentChapterNo
     const currentChapter = project.chapters.find((chapter) => chapter.chapterNo === currentChapterNo)
-    const nextOutline =
-      project.outlines.find((outline) => outline.chapterNo === currentChapterNo) ||
-      project.outlines.find((outline) => outline.chapterNo === acceptedChapterNo + 1) ||
-      project.outlines[0]
+    const nextOutline = project.outlines.find((outline) => outline.chapterNo === targetChapterNo)
 
     const [
       latestReview,
@@ -304,14 +319,14 @@ export class DashboardService {
       prisma.stateSnapshot.findFirst({ where: { projectId }, orderBy: { chapterNo: 'desc' } }),
       prisma.chapterVersion.count({ where: { projectId } }),
       prisma.liveStateCache.findUnique({ where: { projectId } }),
-      prisma.scenePlan.count({ where: { projectId, chapterNo: currentChapterNo } }),
-      prisma.sceneDraft.count({ where: { projectId, chapterNo: currentChapterNo } }),
+      prisma.scenePlan.count({ where: { projectId, chapterNo: targetChapterNo } }),
+      prisma.sceneDraft.count({ where: { projectId, chapterNo: targetChapterNo } }),
       prisma.sceneLoopRun.findFirst({
-        where: { projectId, chapterNo: currentChapterNo },
+        where: { projectId, chapterNo: targetChapterNo },
         orderBy: { startedAt: 'desc' },
       }),
       prisma.chapterComposition.findFirst({
-        where: { projectId, chapterNo: currentChapterNo },
+        where: { projectId, chapterNo: targetChapterNo },
         orderBy: { createdAt: 'desc' },
       }),
       prisma.aiGenerationLog.findMany({
@@ -349,7 +364,9 @@ export class DashboardService {
       hasCharacters: project.characters.length > 0,
       hasOutline: project.outlines.length > 0,
       currentChapterNo,
+      targetChapterNo,
       hasCurrentChapter: Boolean(currentChapter),
+      hasTargetOutline: Boolean(nextOutline),
     })
 
     const hasMemory = summaryCount + eventCount + characterStateCount + openForeshadowingCount + resolvedForeshadowingCount > 0
@@ -401,7 +418,7 @@ export class DashboardService {
             )
           : action('OPEN_PROJECTS', '切换项目', '回到项目列表继续其他作品。', true, '/projects'),
       ],
-      longformProgress: buildLongformProgress(acceptedChapterNo, generatedChapterNo),
+      longformProgress: { ...buildLongformProgress(acceptedChapterNo, generatedChapterNo), currentChapterNo: targetChapterNo },
       qualityRisk: {
         reviewScore: latestReview?.overallScore ?? undefined,
         experienceScore: latestExperience?.overallScore ?? undefined,
@@ -424,9 +441,9 @@ export class DashboardService {
         postProcessStatus: project.status === 'CHAPTER_POST_PROCESSING_FAILED' ? 'FAILED' : hasMemory ? 'READY' : 'EMPTY',
         emptyReason: hasMemory ? undefined : '接受章节后才会写入长期记忆。',
       },
-      generationMode: recommendMode(nextOutline, currentChapterNo),
+      generationMode: recommendMode(nextOutline, targetChapterNo),
       sceneSummary: {
-        chapterNo: currentChapterNo,
+        chapterNo: targetChapterNo,
         plannedScenes,
         draftedScenes,
         completedScenes: latestLoopRun?.completedScenes ?? draftedScenes,

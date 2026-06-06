@@ -37,6 +37,7 @@ const ACTION_LABELS: Record<string, string> = {
   GENERATE_SETTING: "生成世界观",
   GENERATE_CHARACTERS: "生成人物卡",
   GENERATE_OUTLINE: "生成大纲",
+  EXTEND_OUTLINE: "生成后续大纲",
   GENERATE_CHAPTER: "生成当前章节",
   GENERATE_NEXT_CHAPTER: "生成下一章",
   REVIEW_CHAPTER: "自检当前章节",
@@ -181,6 +182,8 @@ export default function ProjectDashboardPage() {
         return runAction(action.label, () => apiFetch("/projects/" + id + "/characters/generate", { method: "POST" }))
       case "GENERATE_OUTLINE":
         return runAction(action.label, () => apiFetch("/projects/" + id + "/outlines/generate", { method: "POST" }))
+      case "EXTEND_OUTLINE":
+        return runAction(action.label, () => api.extendOutlines(id, action.payload as any))
       case "GENERATE_CHAPTER":
         return generateChapter(dashboard.generationMode.recommendedMode)
       case "GENERATE_NEXT_CHAPTER":

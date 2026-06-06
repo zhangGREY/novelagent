@@ -39,6 +39,8 @@ export const api = {
   saveLLMSettings: (input: UpdateLLMSettingsInput) => apiFetch<LLMSettingsDto>('/llm-settings', { method: 'PUT', body: JSON.stringify(input) }),
   testLLMSettings: (input?: UpdateLLMSettingsInput) => apiFetch<LLMSettingsTestResult>('/llm-settings/test', { method: 'POST', body: JSON.stringify(input || {}) }),
   getChapters: (id: string) => apiFetch<any[]>('/projects/' + id + '/chapters'),
+  extendOutlines: (id: string, input?: { startChapterNo?: number; count?: number }) =>
+    apiFetch<any[]>('/projects/' + id + '/outlines/extend', { method: 'POST', body: JSON.stringify(input || { count: 30 }) }),
   // V1.5 continuation APIs
   generateNextChapter: (id: string) => apiFetch<any>('/projects/' + id + '/chapters/next', { method: 'POST' }),
   batchGenerateChapters: (id: string, count: 1 | 3 | 5, autoAcceptPolished = true) =>

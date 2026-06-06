@@ -19,6 +19,7 @@ import { LLMConfig, llmConfigStore } from '../src/services/LLMConfigStore'
 import { creativeAnalysisService, experienceEvaluationService, retrievalService, tensionCurveService, v25SeedDataService } from '../src/services/V25KnowledgeServices'
 import { reactiveGenerationLoop, scenePlanner } from '../src/services/scene/V30SceneServices'
 import { dashboardService } from '../src/services/DashboardService'
+import { outlineGenerator } from '../src/services/OutlineGenerator'
 import { ProjectStatus, getAllowedActions, getAllowedTransitions } from '@novel-agent/shared'
 import { AppError, ErrorCode } from '../src/utils/errors'
 
@@ -354,6 +355,32 @@ describe('Longform dashboard aggregation', () => {
     expect(dashboard.memoryHealth.eventCount).toBeGreaterThan(0)
     expect(dashboard.memoryHealth.hasLiveStateCache).toBe(true)
     expect(dashboard.generationMode.chapterNo).toBeGreaterThanOrEqual(1)
+  })
+})
+
+describe('Longform outline extension', () => {
+  it('extends outlines beyond the initial 30 chapters and unlocks the next chapter', async () => {
+    const project = await buildProjectToOutline('outline-extension')
+    const before = await prisma.novelOutline.findMany({ where: { projectId: project.id }, orderBy: { chapterNo: 'asc' } })
+    expect(before.length).toBeGreaterThanOrEqual(30)
+
+    const extended = await outlineGenerator.extend(project.id, { count: 30 })
+    const after = await prisma.novelOutline.findMany({ where: { projectId: project.id }, orderBy: { chapterNo: 'asc' } })
+    const chapter31 = after.find(outline => outline.chapterNo === 31)
+
+    expect(extended[0].chapterNo).toBe(31)
+    expect(after.length).toBeGreaterThanOrEqual(60)
+    expect(chapter31?.conflict).toBeTruthy()
+    expect(chapter31?.foreshadowing).toBeTruthy()
+    expect(chapter31?.hook).toBeTruthy()
+
+    await prisma.novelProject.update({
+      where: { id: project.id },
+      data: { status: 'READY_FOR_NEXT_CHAPTER', currentStage: 'READY_FOR_NEXT_CHAPTER', lastAcceptedChapterNo: 30 },
+    })
+    const dashboard = await dashboardService.getProjectDashboard(project.id)
+    expect(dashboard.nextAction.type).toBe('GENERATE_NEXT_CHAPTER')
+    expect(dashboard.generationMode.chapterNo).toBe(31)
   })
 })
 

@@ -12,9 +12,18 @@ function extractChapterNo(prompt: string, fallback = 1) {
   return fallback
 }
 
-function buildOutlines(count = 30) {
+function extractOutlineExtendRange(prompt: string) {
+  const startMatch = prompt.match(/startChapterNo["']?\s*[:=]\s*["']?(\d+)/i) || prompt.match(/第\s*(\d+)\s*章开始/)
+  const countMatch = prompt.match(/count["']?\s*[:=]\s*["']?(\d+)/i) || prompt.match(/连续生成\s*(\d+)\s*章/)
+  return {
+    startChapterNo: startMatch ? parseInt(startMatch[1], 10) : 1,
+    count: countMatch ? parseInt(countMatch[1], 10) : 30,
+  }
+}
+
+function buildOutlines(count = 30, startChapterNo = 1) {
   return Array.from({ length: count }, (_, index) => {
-    const chapterNo = index + 1
+    const chapterNo = startChapterNo + index
     return {
       volumeNo: Math.ceil(chapterNo / 10),
       chapterNo,
@@ -103,6 +112,10 @@ function mockResponse(stage: string, prompt: string) {
       }
     case 'outline':
       return { outlines: buildOutlines() }
+    case 'outline_extend': {
+      const range = extractOutlineExtendRange(prompt)
+      return { outlines: buildOutlines(range.count, range.startChapterNo) }
+    }
     case 'chapter':
     case 'continuation_chapter':
     case 'continuation_chapter_v2':

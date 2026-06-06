@@ -53,6 +53,19 @@ export default function OutlinePage() {
     setGenerating("")
   }
 
+  const extendOutlines = async () => {
+    const startChapterNo = outlines.reduce((max, outline) => Math.max(max, Number(outline.chapterNo || 0)), 0) + 1
+    setGenerating("扩展大纲"); setError("")
+    try {
+      await apiFetch("/projects/" + id + "/outlines/extend", {
+        method: "POST",
+        body: JSON.stringify({ startChapterNo, count: 30 }),
+      })
+      await load()
+    } catch (e: any) { setError(e.message || "扩展大纲失败") }
+    setGenerating("")
+  }
+
   const genChapter = async () => {
     setGenerating("章节"); setError("")
     try {
@@ -149,8 +162,11 @@ export default function OutlinePage() {
       {/* Outlines */}
       <section className="bg-slate-800/50 rounded-xl p-5 border border-slate-700 space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-indigo-300">大纲（前30章）</h2>
-          {characters.length > 0 && outlines.length === 0 && <button onClick={() => gen("outlines", "大纲")} disabled={!!generating} className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-sm disabled:bg-slate-600">{generating === "大纲" ? "生成中..." : "生成大纲"}</button>}
+          <h2 className="text-lg font-semibold text-indigo-300">大纲（已规划 {outlines.length} 章）</h2>
+          <div className="flex gap-2">
+            {characters.length > 0 && outlines.length === 0 && <button onClick={() => gen("outlines", "大纲")} disabled={!!generating} className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-sm disabled:bg-slate-600">{generating === "大纲" ? "生成中..." : "生成大纲"}</button>}
+            {outlines.length > 0 && <button onClick={extendOutlines} disabled={!!generating} className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-sm disabled:bg-slate-600">{generating === "扩展大纲" ? "扩展中..." : "扩展后续30章"}</button>}
+          </div>
         </div>
         {outlines.length === 0 && characters.length > 0 && (
           <p className="text-sm text-slate-500 text-center py-4">暂无大纲数据</p>
