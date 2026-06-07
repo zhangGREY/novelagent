@@ -562,7 +562,7 @@ function MemoryPanel({ dashboard, summaries, events, characterStates, temporalSt
       </Card>
       <div className="grid gap-5 lg:grid-cols-2">
         <Card title="最近章节摘要">
-          {summaries.length === 0 ? <Empty text="接受章节后生成章节摘要。" /> : summaries.slice(0, 6).map((summary) => (
+          {summaries.length === 0 ? <Empty text="接受章节后生成章节摘要。" /> : summaries.slice(-6).reverse().map((summary) => (
             <div key={summary.id} className="mb-3 rounded-md border border-slate-800 bg-slate-900/60 p-3">
               <div className="text-sm font-medium text-slate-100">第 {summary.chapterNo} 章：{summary.title || "未命名"}</div>
               <p className="mt-2 text-sm leading-6 text-slate-400">{summary.summary}</p>
@@ -570,7 +570,7 @@ function MemoryPanel({ dashboard, summaries, events, characterStates, temporalSt
           ))}
         </Card>
         <Card title="最近故事事件">
-          {events.length === 0 ? <Empty text="接受章节后生成事件日志。" /> : events.slice(0, 8).map((event) => (
+          {events.length === 0 ? <Empty text="接受章节后生成事件日志。" /> : events.slice(-8).reverse().map((event) => (
             <div key={event.id} className="mb-3 rounded-md border border-slate-800 bg-slate-900/60 p-3">
               <div className="flex items-center justify-between gap-3 text-sm">
                 <span className="font-medium text-slate-100">第 {event.chapterNo} 章：{event.title}</span>

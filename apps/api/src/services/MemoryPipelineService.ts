@@ -111,6 +111,8 @@ export class MemoryPipelineService {
       const charStates = await characterStateRepository.findByChapter(projectId, chapterNo)
       const foreshadowing = await foreshadowingRepository.findByProject(projectId)
 
+      logger.info(`MemoryPipeline Step 7 - Updating TemporalState for project ${projectId} chapter ${chapterNo}: eventLogs=${eventLogs.length}, charStates=${charStates.length}, foreshadowing=${foreshadowing.length}`)
+
       await temporalStateService.updateAfterChapterAccepted({
         projectId,
         chapterNo,
@@ -120,7 +122,12 @@ export class MemoryPipelineService {
         foreshadowingItems: foreshadowing,
       })
       result.temporalStateUpdated = true
-    } catch (e) { result.errors.push('TemporalState: ' + String(e)); logger.warn('Pipeline step failed - TemporalState: ' + String(e)) }
+      logger.info(`MemoryPipeline Step 7 - TemporalState updated successfully for project ${projectId} chapter ${chapterNo}`)
+    } catch (e) {
+      const errorMsg = 'TemporalState: ' + String(e)
+      result.errors.push(errorMsg)
+      logger.error(`MemoryPipeline Step 7 FAILED for project ${projectId} chapter ${chapterNo}: ${errorMsg}`)
+    }
 
     // Step 8: Refresh LiveStateCache
     try {

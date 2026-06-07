@@ -493,3 +493,40 @@ describe('NovelAgent V3.0 scene-level reactive generation', () => {
     expect(scenePlans).toHaveLength(0)
   })
 })
+
+describe('TemporalState protection', () => {
+  it('blocks TemporalState regression when older chapter attempts to update after newer chapter', async () => {
+    const project = await buildProjectToOutline('temporal-protection')
+    // Accept chapter 1 first
+    await generateReviewPolishAccept(project.id, 1)
+
+    // Get initial TemporalState - should be at chapter 1
+    const state1 = await temporalStateService.getByProjectId(project.id)
+    expect(state1?.currentChapterNo).toBe(1)
+
+    // Accept chapter 2
+    await generateReviewPolishAccept(project.id, 2)
+    const state2 = await temporalStateService.getByProjectId(project.id)
+    expect(state2?.currentChapterNo).toBe(2)
+
+    // Now attempt to update TemporalState with chapter 1 (older chapter)
+    // This should be blocked by the protection mechanism
+    await temporalStateService.updateAfterChapterAccepted({
+      projectId: project.id,
+      chapterNo: 1,
+      chapterSummary: { summary: 'Old chapter summary' },
+      eventLogs: [],
+      characterStates: [],
+      foreshadowingItems: [],
+    })
+
+    // TemporalState should still be at chapter 2 (not regressed to 1)
+    const stateAfterBlocked = await temporalStateService.getByProjectId(project.id)
+    expect(stateAfterBlocked?.currentChapterNo).toBe(2)
+
+    // Accept chapter 3 should still work (protection allows forward progression)
+    await generateReviewPolishAccept(project.id, 3)
+    const state3 = await temporalStateService.getByProjectId(project.id)
+    expect(state3?.currentChapterNo).toBe(3)
+  })
+})

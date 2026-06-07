@@ -47,6 +47,13 @@ export class TemporalStateService {
     let state = await temporalStateRepository.findByProjectId(projectId)
     if (!state) state = await this.initProjectState(projectId)
 
+    // Protection: Prevent TemporalState regression (older chapter overwriting newer state)
+    const currentChapterNo = state.currentChapterNo || 0
+    if (chapterNo <= currentChapterNo) {
+      logger.warn(`TemporalState regression blocked: attempt to update chapter ${chapterNo} when current is ${currentChapterNo} for project ${projectId}`)
+      return this.getByProjectId(projectId)
+    }
+
     // Build updated state
     const activeConflicts = parseJsonField(state.activeConflicts, [])
     const activeForeshadowing = parseJsonField(state.activeForeshadowing, [])
