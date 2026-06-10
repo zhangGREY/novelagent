@@ -1,5 +1,6 @@
 import { FastifyInstance } from 'fastify'
 import { eventLogService } from '../services/EventLogService'
+import { projectIdParam, eventIdParam } from '../utils/routeSchemas'
 
 function parseJsonField(val: any, fallback: any = null) {
   if (!val) return fallback
@@ -19,7 +20,7 @@ function parseEventLog(e: any) {
 }
 
 export async function eventLogRoutes(server: FastifyInstance) {
-  server.get('/projects/:id/event-logs', async (request, reply) => {
+  server.get('/projects/:id/event-logs', { schema: { params: projectIdParam } }, async (request, reply) => {
     const { id } = request.params as { id: string }
     const query = request.query as any
     const events = await eventLogService.listByProject(id, {
@@ -32,7 +33,7 @@ export async function eventLogRoutes(server: FastifyInstance) {
     return { success: true, data: events.map(parseEventLog) }
   })
 
-  server.get('/projects/:id/event-logs/:eventId', async (request, reply) => {
+  server.get('/projects/:id/event-logs/:eventId', { schema: { params: eventIdParam } }, async (request, reply) => {
     const { eventId } = request.params as { eventId: string }
     const event = await eventLogService.getById(eventId)
     if (!event) return { success: false, error: { code: 'EVENT_LOG_NOT_FOUND', message: 'Event not found' } }

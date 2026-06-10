@@ -77,3 +77,29 @@ export const STATUS_LABELS: Record<string, string> = {
   READY_FOR_NEXT_CHAPTER: "准备下一章",
   FAILED: "失败",
 }
+
+// Action-oriented labels for dashboard/badge use
+export const STATUS_ACTION_LABELS: Record<string, string> = {
+  INIT: "待开始",
+  CONCEPT_GENERATING: "生成创意中",
+  CONCEPT_GENERATED: "待选择创意",
+  CONCEPT_SELECTED: "创意已选择",
+  SETTING_GENERATING: "生成世界观中",
+  SETTING_GENERATED: "待生成人物",
+  CHARACTER_GENERATING: "生成人物中",
+  CHARACTER_GENERATED: "待生成大纲",
+  OUTLINE_GENERATING: "生成大纲中",
+  OUTLINE_GENERATED: "待生成章节",
+  CHAPTER_GENERATING: "生成章节中",
+  CHAPTER_GENERATED: "待自检",
+  CHAPTER_REVIEWING: "自检中",
+  CHAPTER_REVIEWED: "待润色",
+  CHAPTER_POLISHING: "润色中",
+  CHAPTER_POLISHED: "待接受",
+  CHAPTER_POST_PROCESSING: "记忆写入中",
+  CHAPTER_POST_PROCESSING_FAILED: "后处理失败",
+  BATCH_GENERATING: "批量生成中",
+  READY_FOR_NEXT_CHAPTER: "可生成下一章",
+  FAILED: "生成失败",
+  FINAL: "已接受",
+}

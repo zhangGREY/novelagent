@@ -333,14 +333,28 @@ class LLMClient {
     const baseUrl = config.baseUrl
     const model = input.model || config.model
     if (!apiKey) throw new Error('OPENAI_API_KEY is not set')
-    const response = await fetch(baseUrl + '/chat/completions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey },
-      body: JSON.stringify({ model, messages: [{ role: 'user', content: input.prompt }], temperature: input.temperature ?? 0.7, max_tokens: 16384 }),
-    })
-    if (!response.ok) throw new Error('OpenAI API error: ' + response.status + ' ' + await response.text())
-    const data = await response.json()
-    return { rawText: data.choices?.[0]?.message?.content || '', modelName: model, provider: 'openai', durationMs: Date.now() - startTime }
+
+    const controller = new AbortController()
+    const timeoutId = setTimeout(() => controller.abort(), 120_000)
+
+    try {
+      const response = await fetch(baseUrl + '/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey },
+        body: JSON.stringify({ model, messages: [{ role: 'user', content: input.prompt }], temperature: input.temperature ?? 0.7, max_tokens: 16384 }),
+        signal: controller.signal,
+      })
+      if (!response.ok) throw new Error('OpenAI API error: ' + response.status + ' ' + await response.text())
+      const data = await response.json()
+      return { rawText: data.choices?.[0]?.message?.content || '', modelName: model, provider: 'openai', durationMs: Date.now() - startTime }
+    } catch (error: unknown) {
+      if (error instanceof Error && error.name === 'AbortError') {
+        throw new Error('LLM request timed out after 120000ms')
+      }
+      throw error
+    } finally {
+      clearTimeout(timeoutId)
+    }
   }
 }
 

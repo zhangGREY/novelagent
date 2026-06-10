@@ -4,30 +4,7 @@ import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { api } from "@/lib/api"
 import { cleanText } from "@/lib/display"
-
-const STATUS_LABELS: Record<string, string> = {
-  INIT: "初始",
-  CONCEPT_GENERATING: "生成创意中",
-  CONCEPT_GENERATED: "创意已生成",
-  CONCEPT_SELECTED: "创意已选择",
-  SETTING_GENERATING: "生成世界观中",
-  SETTING_GENERATED: "世界观已生成",
-  CHARACTER_GENERATING: "生成人物中",
-  CHARACTER_GENERATED: "人物已生成",
-  OUTLINE_GENERATING: "生成大纲中",
-  OUTLINE_GENERATED: "大纲已生成",
-  CHAPTER_GENERATING: "生成章节中",
-  CHAPTER_GENERATED: "章节已生成",
-  CHAPTER_REVIEWING: "自检中",
-  CHAPTER_REVIEWED: "自检完成",
-  CHAPTER_POLISHING: "润色中",
-  CHAPTER_POLISHED: "润色完成",
-  CHAPTER_POST_PROCESSING: "后处理中",
-  CHAPTER_POST_PROCESSING_FAILED: "后处理失败",
-  BATCH_GENERATING: "批量生成中",
-  READY_FOR_NEXT_CHAPTER: "准备下一章",
-  FAILED: "失败",
-}
+import { STATUS_LABELS } from "@novel-agent/shared"
 
 interface Project {
   id: string

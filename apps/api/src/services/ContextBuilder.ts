@@ -152,15 +152,20 @@ export class ContextBuilder {
     const currentOutline = project.outlines[0]
 
     // Get latest character states (deduplicated by characterName)
-    const allStates = await prisma.characterState.findMany({
+    const characterNames = await prisma.characterState.findMany({
       where: { projectId },
+      distinct: ['characterName'],
+      select: { characterName: true },
       orderBy: { chapterNo: 'desc' },
     })
-    const seen = new Map<string, any>()
-    for (const s of allStates) {
-      if (!seen.has(s.characterName)) seen.set(s.characterName, s)
+    const latestCharacterStates: any[] = []
+    for (const { characterName } of characterNames) {
+      const latest = await prisma.characterState.findFirst({
+        where: { projectId, characterName },
+        orderBy: { chapterNo: 'desc' },
+      })
+      if (latest) latestCharacterStates.push(latest)
     }
-    const latestCharacterStates = Array.from(seen.values())
 
     // Get recent summaries (last 3 chapters before current)
     const recentSummaries = await prisma.chapterSummary.findMany({
@@ -259,15 +264,20 @@ export class ContextBuilder {
     }
 
     // 7. Character states (from TemporalState activeCharacters, supplemented by DB)
-    const allStates = await prisma.characterState.findMany({
+    const characterNames = await prisma.characterState.findMany({
       where: { projectId },
+      distinct: ['characterName'],
+      select: { characterName: true },
       orderBy: { chapterNo: 'desc' },
     })
-    const seen = new Map<string, any>()
-    for (const s of allStates) {
-      if (!seen.has(s.characterName)) seen.set(s.characterName, s)
+    const characterStates: any[] = []
+    for (const { characterName } of characterNames) {
+      const latest = await prisma.characterState.findFirst({
+        where: { projectId, characterName },
+        orderBy: { chapterNo: 'desc' },
+      })
+      if (latest) characterStates.push(latest)
     }
-    const characterStates = Array.from(seen.values())
 
     // 8. Active foreshadowing
     const activeForeshadowing = await prisma.foreshadowingItem.findMany({

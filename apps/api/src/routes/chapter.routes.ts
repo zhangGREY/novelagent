@@ -4,6 +4,7 @@ import { chapterRepository } from '../repositories/ChapterRepository'
 import { reviewRepository } from '../repositories/ReviewRepository'
 import { reviewGenerator } from '../services/ReviewGenerator'
 import { prisma } from '../lib/prisma'
+import { projectIdParam, chapterNoParam, parseIntParam } from '../utils/routeSchemas'
 
 function parseJson(value: any, fallback: any = null) {
   if (!value) return fallback
@@ -40,7 +41,7 @@ function toReviewDto(review: any) {
 }
 
 export async function chapterRoutes(server: FastifyInstance) {
-  server.post('/projects/:id/chapters/generate', async (request) => {
+  server.post('/projects/:id/chapters/generate', { schema: { params: projectIdParam } }, async (request) => {
     const { id } = request.params as { id: string }
     const body = (request.body || {}) as { chapterNo?: number; mode?: 'chapter' | 'scene' }
     const chapterNo = body.chapterNo || 1
@@ -52,21 +53,21 @@ export async function chapterRoutes(server: FastifyInstance) {
     return { success: true, data: chapter }
   })
 
-  server.get('/projects/:id/chapters', async (request) => {
+  server.get('/projects/:id/chapters', { schema: { params: projectIdParam } }, async (request) => {
     const { id } = request.params as { id: string }
     const chapters = await chapterRepository.findByProjectId(id)
     return { success: true, data: chapters }
   })
 
-  server.get('/projects/:id/chapters/:chapterNo', async (request) => {
+  server.get('/projects/:id/chapters/:chapterNo', { schema: { params: chapterNoParam } }, async (request) => {
     const { id, chapterNo } = request.params as { id: string; chapterNo: string }
-    const chapter = await chapterRepository.findByProjectAndNo(id, parseInt(chapterNo))
+    const chapter = await chapterRepository.findByProjectAndNo(id, parseIntParam(chapterNo, 'chapterNo'))
     return { success: true, data: chapter }
   })
 
-  server.get('/projects/:id/chapters/:chapterNo/review-state', async (request) => {
+  server.get('/projects/:id/chapters/:chapterNo/review-state', { schema: { params: chapterNoParam } }, async (request) => {
     const { id, chapterNo } = request.params as { id: string; chapterNo: string }
-    const no = parseInt(chapterNo)
+    const no = parseIntParam(chapterNo, 'chapterNo')
     const chapter = await chapterRepository.findByProjectAndNo(id, no)
     const originalReview = chapter ? await reviewRepository.findByChapterId(chapter.id) : null
     const polishedLogs = await prisma.aiGenerationLog.findMany({
@@ -91,54 +92,54 @@ export async function chapterRoutes(server: FastifyInstance) {
     }
   })
 
-  server.post('/projects/:id/chapters/:chapterNo/review', async (request) => {
+  server.post('/projects/:id/chapters/:chapterNo/review', { schema: { params: chapterNoParam } }, async (request) => {
     const { id, chapterNo } = request.params as { id: string; chapterNo: string }
-    const no = parseInt(chapterNo)
+    const no = parseIntParam(chapterNo, 'chapterNo')
     await orchestrator.reviewChapter(id, no)
     const chapter = await chapterRepository.findByProjectAndNo(id, no)
     const review = chapter ? await reviewRepository.findByChapterId(chapter.id) : null
     return { success: true, data: { reviewed: true, review } }
   })
 
-  server.post('/projects/:id/chapters/:chapterNo/review-polished', async (request) => {
+  server.post('/projects/:id/chapters/:chapterNo/review-polished', { schema: { params: chapterNoParam } }, async (request) => {
     const { id, chapterNo } = request.params as { id: string; chapterNo: string }
-    const no = parseInt(chapterNo)
+    const no = parseIntParam(chapterNo, 'chapterNo')
     const review = await reviewGenerator.reviewPolished(id, no)
     return { success: true, data: { reviewed: true, review } }
   })
 
-  server.post('/projects/:id/chapters/:chapterNo/polish', async (request) => {
+  server.post('/projects/:id/chapters/:chapterNo/polish', { schema: { params: chapterNoParam } }, async (request) => {
     const { id, chapterNo } = request.params as { id: string; chapterNo: string }
-    const no = parseInt(chapterNo)
+    const no = parseIntParam(chapterNo, 'chapterNo')
     await orchestrator.polishChapter(id, no)
     const chapter = await chapterRepository.findByProjectAndNo(id, no)
     return { success: true, data: chapter }
   })
 
-  server.post('/projects/:id/chapters/:chapterNo/accept', async (request) => {
+  server.post('/projects/:id/chapters/:chapterNo/accept', { schema: { params: chapterNoParam } }, async (request) => {
     const { id, chapterNo } = request.params as { id: string; chapterNo: string }
-    const no = parseInt(chapterNo)
+    const no = parseIntParam(chapterNo, 'chapterNo')
     const result = await orchestrator.acceptChapter(id, no)
     return { success: true, data: result }
   })
 
-  server.post('/projects/:id/chapters/:chapterNo/accept-original', async (request) => {
+  server.post('/projects/:id/chapters/:chapterNo/accept-original', { schema: { params: chapterNoParam } }, async (request) => {
     const { id, chapterNo } = request.params as { id: string; chapterNo: string }
-    const no = parseInt(chapterNo)
+    const no = parseIntParam(chapterNo, 'chapterNo')
     const result = await orchestrator.acceptOriginalChapter(id, no)
     return { success: true, data: result }
   })
 
-  server.post('/projects/:id/chapters/:chapterNo/use-original-final', async (request) => {
+  server.post('/projects/:id/chapters/:chapterNo/use-original-final', { schema: { params: chapterNoParam } }, async (request) => {
     const { id, chapterNo } = request.params as { id: string; chapterNo: string }
-    const no = parseInt(chapterNo)
+    const no = parseIntParam(chapterNo, 'chapterNo')
     const result = await orchestrator.useOriginalAsFinal(id, no)
     return { success: true, data: result }
   })
 
-  server.post('/projects/:id/chapters/:chapterNo/repolish-historical', async (request) => {
+  server.post('/projects/:id/chapters/:chapterNo/repolish-historical', { schema: { params: chapterNoParam } }, async (request) => {
     const { id, chapterNo } = request.params as { id: string; chapterNo: string }
-    const no = parseInt(chapterNo)
+    const no = parseIntParam(chapterNo, 'chapterNo')
     const result = await orchestrator.repolishHistoricalChapter(id, no)
     return { success: true, data: result }
   })

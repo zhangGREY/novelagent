@@ -5,6 +5,7 @@ import type { ReactNode } from "react"
 import Link from "next/link"
 import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { api, apiFetch } from "@/lib/api"
+import { STATUS_ACTION_LABELS as STATUS_LABEL } from "@novel-agent/shared"
 import type {
   DashboardDto,
   EventLogEntry,
@@ -31,31 +32,6 @@ const TABS = [
 ] as const
 
 type TabKey = (typeof TABS)[number]["key"]
-
-const STATUS_LABEL: Record<string, string> = {
-  INIT: "待开始",
-  FAILED: "生成失败",
-  CONCEPT_GENERATING: "创意生成中",
-  CONCEPT_GENERATED: "待选择创意",
-  CONCEPT_SELECTED: "创意已选择",
-  SETTING_GENERATING: "世界观生成中",
-  SETTING_GENERATED: "世界观已完成",
-  CHARACTER_GENERATING: "人物生成中",
-  CHARACTER_GENERATED: "人物已完成",
-  OUTLINE_GENERATING: "大纲生成中",
-  OUTLINE_GENERATED: "大纲已完成",
-  CHAPTER_GENERATING: "章节生成中",
-  CHAPTER_GENERATED: "待自检",
-  CHAPTER_REVIEWING: "自检中",
-  CHAPTER_REVIEWED: "待润色",
-  CHAPTER_POLISHING: "润色中",
-  CHAPTER_POLISHED: "待接受",
-  CHAPTER_POST_PROCESSING: "记忆写入中",
-  CHAPTER_POST_PROCESSING_FAILED: "记忆写入失败",
-  READY_FOR_NEXT_CHAPTER: "可生成下一章",
-  BATCH_GENERATING: "批量生成中",
-  FINAL: "已接受",
-}
 
 function statusLabel(status?: string) {
   return status ? STATUS_LABEL[status] || status : "未生成"

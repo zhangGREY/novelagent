@@ -7,16 +7,17 @@ import { foreshadowingRepository } from '../repositories/ForeshadowingRepository
 import { AppError, ErrorCode } from '../utils/errors'
 import { prisma } from '../lib/prisma'
 import { memoryPipelineService } from '../services/MemoryPipelineService'
+import { projectIdParam, chapterNoParam, parseIntParam } from '../utils/routeSchemas'
 
 export async function continuationRoutes(server: FastifyInstance) {
- server.post('/projects/:id/chapters/next', async (request) => {
+ server.post('/projects/:id/chapters/next', { schema: { params: projectIdParam } }, async (request) => {
    const { id } = request.params as { id: string }
    const chapter = await orchestrator.generateNextChapter(id)
    if (!chapter) throw new AppError(ErrorCode.POST_PROCESS_FAILED, 'Next chapter generation returned no result', 500)
    return { success: true, data: { chapterNo: chapter.chapterNo, status: 'CHAPTER_GENERATED' } }
  })
 
-  server.post('/projects/:id/chapters/batch', async (request) => {
+  server.post('/projects/:id/chapters/batch', { schema: { params: projectIdParam } }, async (request) => {
     const { id } = request.params as { id: string }
     const body = request.body as { count?: number; autoAcceptPolished?: boolean }
     const count = (body.count || 1) as 1 | 3 | 5
@@ -28,9 +29,9 @@ export async function continuationRoutes(server: FastifyInstance) {
     return { success: true, data: chapters.map((c: any) => ({ chapterNo: c.chapterNo, status: 'FINAL' })) }
   })
 
- server.post('/projects/:id/chapters/:chapterNo/post-process', async (request) => {
+ server.post('/projects/:id/chapters/:chapterNo/post-process', { schema: { params: chapterNoParam } }, async (request) => {
    const { id, chapterNo } = request.params as { id: string; chapterNo: string }
-   const no = parseInt(chapterNo)
+   const no = parseIntParam(chapterNo, 'chapterNo')
    const chapter = await prisma.novelChapter.findUnique({
      where: { projectId_chapterNo: { projectId: id, chapterNo: no } },
    })
@@ -57,19 +58,19 @@ export async function continuationRoutes(server: FastifyInstance) {
    }
  })
 
-  server.get('/projects/:id/summaries', async (request) => {
+  server.get('/projects/:id/summaries', { schema: { params: projectIdParam } }, async (request) => {
     const { id } = request.params as { id: string }
     const summaries = await chapterSummaryRepository.findByProject(id)
     return { success: true, data: summaries }
   })
 
-  server.get('/projects/:id/summaries/:chapterNo', async (request) => {
+  server.get('/projects/:id/summaries/:chapterNo', { schema: { params: chapterNoParam } }, async (request) => {
     const { id, chapterNo } = request.params as { id: string; chapterNo: string }
-    const summary = await chapterSummaryRepository.findByProjectAndChapter(id, parseInt(chapterNo))
+    const summary = await chapterSummaryRepository.findByProjectAndChapter(id, parseIntParam(chapterNo, 'chapterNo'))
     return { success: true, data: summary }
   })
 
-  server.get('/projects/:id/events', async (request) => {
+  server.get('/projects/:id/events', { schema: { params: projectIdParam } }, async (request) => {
     const { id } = request.params as { id: string }
     const query = request.query as { chapterNo?: string; eventType?: string; importance?: string }
     const filters: any = {}
@@ -80,7 +81,7 @@ export async function continuationRoutes(server: FastifyInstance) {
     return { success: true, data: events }
   })
 
-  server.get('/projects/:id/character-states', async (request) => {
+  server.get('/projects/:id/character-states', { schema: { params: projectIdParam } }, async (request) => {
     const { id } = request.params as { id: string }
     const query = request.query as { characterName?: string }
     if (query.characterName) {
@@ -91,7 +92,7 @@ export async function continuationRoutes(server: FastifyInstance) {
     return { success: true, data: states }
   })
 
-  server.get('/projects/:id/foreshadowing', async (request) => {
+  server.get('/projects/:id/foreshadowing', { schema: { params: projectIdParam } }, async (request) => {
     const { id } = request.params as { id: string }
     const query = request.query as { status?: string }
     if (query.status) {

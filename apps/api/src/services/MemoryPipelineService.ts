@@ -71,6 +71,7 @@ export class MemoryPipelineService {
     } catch (e) { result.errors.push('ChapterSummary: ' + String(e)); logger.warn('Pipeline step failed - ChapterSummary: ' + String(e)) }
 
     // Step 3: Ensure StoryEvents exist
+    let eventLogs: any[] = []
     try {
       let events = await storyEventRepository.findByChapter(projectId, chapterNo)
       if (events.length === 0) {
@@ -80,14 +81,15 @@ export class MemoryPipelineService {
 
       // Step 4: Sync StoryEvents to EventLog
       if (events.length > 0) {
-        const eventLogs = await eventLogService.createFromStoryEvents(projectId, chapterNo, events)
+        eventLogs = await eventLogService.createFromStoryEvents(projectId, chapterNo, events)
         result.eventLogCount = eventLogs.length
       }
     } catch (e) { result.errors.push('StoryEvent/EventLog: ' + String(e)); logger.warn('Pipeline step failed - StoryEvent/EventLog: ' + String(e)) }
 
     // Step 5: Ensure CharacterStates exist
+    let charStates: any[] = []
     try {
-      let charStates = await characterStateRepository.findByChapter(projectId, chapterNo)
+      charStates = await characterStateRepository.findByChapter(projectId, chapterNo)
       if (charStates.length === 0) {
         await characterStateUpdater.update(projectId, chapterNo)
         charStates = await characterStateRepository.findByChapter(projectId, chapterNo)
@@ -96,8 +98,9 @@ export class MemoryPipelineService {
     } catch (e) { result.errors.push('CharacterState: ' + String(e)); logger.warn('Pipeline step failed - CharacterState: ' + String(e)) }
 
     // Step 6: Ensure ForeshadowingItems exist
+    let foreshadowing: any[] = []
     try {
-      let foreshadowing = await foreshadowingRepository.findByChapter(projectId, chapterNo)
+      foreshadowing = await foreshadowingRepository.findByChapter(projectId, chapterNo)
       if (foreshadowing.length === 0) {
         await foreshadowingTracker.track(projectId, chapterNo)
         foreshadowing = await foreshadowingRepository.findByChapter(projectId, chapterNo)
@@ -105,11 +108,16 @@ export class MemoryPipelineService {
       result.foreshadowingCount = foreshadowing.length
     } catch (e) { result.errors.push('Foreshadowing: ' + String(e)); logger.warn('Pipeline step failed - Foreshadowing: ' + String(e)) }
 
-    // Step 7: Update TemporalState
+    // Step 7: Update TemporalState (reuses data from steps 3-6)
     try {
-      const eventLogs = await eventLogService.listByProject(projectId, { chapterNo, limit: 50 })
-      const charStates = await characterStateRepository.findByChapter(projectId, chapterNo)
-      const foreshadowing = await foreshadowingRepository.findByProject(projectId)
+      // Supplement eventLogs with additional recent logs if needed
+      if (eventLogs.length === 0) {
+        eventLogs = await eventLogService.listByProject(projectId, { chapterNo, limit: 50 })
+      }
+      // Supplement foreshadowing with project-wide items if step 6 only fetched chapter-scoped
+      if (foreshadowing.length === 0) {
+        foreshadowing = await foreshadowingRepository.findByProject(projectId)
+      }
 
       logger.info(`MemoryPipeline Step 7 - Updating TemporalState for project ${projectId} chapter ${chapterNo}: eventLogs=${eventLogs.length}, charStates=${charStates.length}, foreshadowing=${foreshadowing.length}`)
 

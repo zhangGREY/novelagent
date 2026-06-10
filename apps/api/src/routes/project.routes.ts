@@ -4,6 +4,7 @@ import { CreateProjectInput, UpdateProjectInput } from '@novel-agent/shared'
 import { AppError, ErrorCode } from '../utils/errors'
 import { dashboardService } from '../services/DashboardService'
 import { riskSuggestionService } from '../services/RiskSuggestionService'
+import { projectIdParam, suggestionIdParam } from '../utils/routeSchemas'
 
 function exportFileName(title?: string | null) {
   const safeTitle = (title || 'novel')
@@ -64,31 +65,31 @@ export async function projectRoutes(server: FastifyInstance) {
     return { success: true, data: projects }
   })
 
-  server.get('/projects/:id/dashboard', async (request) => {
+  server.get('/projects/:id/dashboard', { schema: { params: projectIdParam } }, async (request) => {
     const { id } = request.params as { id: string }
     const dashboard = await dashboardService.getProjectDashboard(id)
     return { success: true, data: dashboard }
   })
 
-  server.get('/projects/:id/risk-suggestions', async (request) => {
+  server.get('/projects/:id/risk-suggestions', { schema: { params: projectIdParam } }, async (request) => {
     const { id } = request.params as { id: string }
     const suggestions = await riskSuggestionService.list(id)
     return { success: true, data: suggestions }
   })
 
-  server.post('/projects/:id/risk-suggestions/:suggestionId/apply', async (request) => {
+  server.post('/projects/:id/risk-suggestions/:suggestionId/apply', { schema: { params: suggestionIdParam } }, async (request) => {
     const { id, suggestionId } = request.params as { id: string; suggestionId: string }
     const result = await riskSuggestionService.apply(id, suggestionId)
     return { success: true, data: result }
   })
 
-  server.post('/projects/:id/recover-workflow-state', async (request) => {
+  server.post('/projects/:id/recover-workflow-state', { schema: { params: projectIdParam } }, async (request) => {
     const { id } = request.params as { id: string }
     const result = await projectService.recoverWorkflowState(id)
     return { success: true, data: result }
   })
 
-  server.get('/projects/:id/export/chapters', async (request, reply) => {
+  server.get('/projects/:id/export/chapters', { schema: { params: projectIdParam } }, async (request, reply) => {
     const { id } = request.params as { id: string }
     const project = await projectService.getProject(id)
     const fileName = exportFileName(project.title)
@@ -99,13 +100,13 @@ export async function projectRoutes(server: FastifyInstance) {
       .send(Buffer.from('\ufeff' + content, 'utf8'))
   })
 
-  server.get('/projects/:id', async (request) => {
+  server.get('/projects/:id', { schema: { params: projectIdParam } }, async (request) => {
     const { id } = request.params as { id: string }
     const project = await projectService.getProject(id)
     return { success: true, data: project }
   })
 
-  server.patch('/projects/:id', async (request) => {
+  server.patch('/projects/:id', { schema: { params: projectIdParam } }, async (request) => {
     const { id } = request.params as { id: string }
     const body = request.body as UpdateProjectInput
     const project = await projectService.updateProject(id, body)

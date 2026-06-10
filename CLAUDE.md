@@ -2,60 +2,47 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Quick Start
+
+```bash
+pnpm install
+cd apps/api && npx prisma db push   # initialize SQLite database
+pnpm dev:api  # Terminal 1: API on port 3001
+pnpm dev:web  # Terminal 2: Next.js on port 3000
+```
+
 ## Project Overview
 
-NovelAgent V2 is an AI-driven automated novel creation system. Users input genre, style, length, and inspiration, and the AI automatically generates creative concepts, world settings, character cards, outlines, chapters, performs self-review, and polishes the content. The system supports multi-chapter novels with temporal state tracking, event logs, and memory management.
+NovelAgent V2 is an AI-driven automated Chinese web novel creation system. Users input genre, style, length, and inspiration; the AI generates concepts, world settings, character cards, outlines, chapters, performs self-review, and polishes content. All prompts and generated content are in Chinese. The system supports multi-chapter novels with temporal state tracking, event logs, and memory management across V1.0 → V2.0 → V2.5 → V3.0 layers.
 
 ## Commands
 
 ### Development
 
 ```bash
-# Start API server (port 3001)
-pnpm dev:api
-
-# Start web frontend (port 3000)
-pnpm dev:web
-
-# Run tests
-pnpm test
-
-# Run single test file
-pnpm --filter @novel-agent/api vitest run test/workflow.test.ts
+pnpm dev:api          # Fastify API server on port 3001
+pnpm dev:web          # Next.js frontend on port 3000
+pnpm test             # run all tests (vitest, single fork mode)
+pnpm --filter @novel-agent/api vitest run test/workflow.test.ts   # single test file
+pnpm --filter @novel-agent/api vitest watch                        # watch mode
+pnpm --filter @novel-agent/api vitest run --coverage               # coverage report
 ```
 
 ### Database
 
 ```bash
-# Initialize database
-cd apps/api && npx prisma db push
-
-# Run migrations
-pnpm db:migrate
-
-# Seed database
-pnpm db:seed
-
-# Open Prisma Studio
-pnpm db:studio
-
-# V2.0 migration
-pnpm db:v25
-
-# V3.0 migration
-pnpm db:v30
-
-# Seed V2.5 knowledge data
-pnpm seed:v25
+cd apps/api && npx prisma db push           # init/reset SQLite schema
+cd apps/api && npx prisma generate          # regenerate Prisma client
+pnpm db:studio                              # Prisma Studio GUI
+pnpm db:v25                                 # apply V2.5 knowledge migration
+pnpm db:v30                                 # apply V3.0 scene migration
+pnpm seed:v25                               # seed V2.5 knowledge data
 ```
 
 ### Build
 
 ```bash
-# Build web frontend
 pnpm build:web
-
-# Build API
 pnpm build:api
 ```
 
@@ -63,127 +50,107 @@ pnpm build:api
 
 ### Monorepo Structure
 
-- `apps/api/` - Fastify backend with Prisma ORM
-- `apps/web/` - Next.js 14 frontend with Tailwind CSS
-- `packages/shared/` - Shared TypeScript type definitions
-- `prisma/` - Database schema and migrations
+- `apps/api/` — Fastify backend + Prisma ORM (SQLite)
+- `apps/web/` — Next.js 14 App Router + Tailwind CSS
+- `packages/shared/` — shared TypeScript types (`ProjectStatus` enum, `STATE_TRANSITIONS`, DTOs)
+- `prisma/` — schema and migration scripts
 
-### Backend Architecture (apps/api/src/)
+### Backend (apps/api/src/)
 
-**Routes Layer** (`routes/`)
-- Fastify route handlers
-- One file per domain (concept, character, chapter, etc.)
-- Delegates to services layer
+Four-layer architecture, all types imported from `@novel-agent/shared` (the `types/` dir in api/src is empty):
 
-**Services Layer** (`services/`)
-- Core business logic
-- Key orchestrator: `NovelOrchestrator.ts` - coordinates the novel generation workflow
-- State management: `ProjectStateGuard.ts` - enforces valid state transitions
-- Context building: `ContextBuilder.ts` - assembles prompts with chapter summaries, events, character states
-- Memory pipeline: `MemoryPipelineService.ts` - processes accepted chapters (summary, events, states, foreshadowing)
+| Layer | Dir | Role |
+|-------|-----|------|
+| Routes | `routes/` | Fastify handlers, 18 domain modules. Delegates to services. |
+| Services | `services/` | Core business logic. Orchestrators, generators, memory pipeline. |
+| Repositories | `repositories/` | Prisma database access, one repo per model. |
+| Prompts | `prompts/` | Chinese-language `{{variable}}` templates registered at startup. |
 
-**Generators** (in `services/`)
+**Key services (by size/complexity):**
+
+| File | Role |
+|------|------|
+| `NovelOrchestrator.ts` | Main workflow coordinator — all generation steps, continuation chapter logic, post-accept pipeline |
+| `LLMClient.ts` | Unified LLM interface — mock mode returns structured test data, openai mode calls API |
+| `ContextBuilder.ts` | Assembles V2/V2.5 context for continuation chapters (summaries, events, states, foreshadowing, temporal state) |
+| `MemoryPipelineService.ts` | Post-accept pipeline: summary → events → character states → foreshadowing → temporal state → cache → snapshot |
+| `ProjectStateGuard.ts` | Enforces valid status transitions via `assertProjectInStatus()`. Transition map in `packages/shared`. |
+| `TemporalStateService.ts` | Aggregates: current chapter, story summary, active conflicts, foreshadowing, character states, world state |
+| `DashboardService.ts` | Dashboard aggregation (largest service) |
+| `RiskSuggestionService.ts` | Risk/suggestion analysis |
+| `V25KnowledgeServices.ts` | V2.5 experience evaluation and creative analysis |
+| `scene/V30SceneServices.ts` | V3.0 reactive scene-by-scene generation |
+
+**Generators** (each calls `promptService.render()` then `llmClient.generate()`):
 - `ConceptGenerator.ts`, `SettingGenerator.ts`, `CharacterGenerator.ts`, `OutlineGenerator.ts`
-- `ChapterGenerator.ts` - generates first chapter
-- `ContinuationChapterGenerator.ts` - generates subsequent chapters with context
-- `ReviewGenerator.ts`, `PolishGenerator.ts` - review and polish chapters
+- `ChapterGenerator.ts` — first chapter only
+- `ReviewGenerator.ts`, `PolishGenerator.ts` — review and polish
+- Continuation chapter logic is inline in `NovelOrchestrator.ts`, not a separate generator file
 
-**Repositories Layer** (`repositories/`)
-- Database access via Prisma Client
-- One repository per domain model
+### Prompt Template System
 
-**Prompts** (`prompts/`)
-- AI prompt templates for each generation stage
-- Registered via `registerAllPrompts()` at startup
-- Custom prompt template system (not standard LLM prompts)
+Templates use `{{variable}}` placeholders, not standard LLM prompts. **Must call `registerAllPrompts()` before any LLM call** (done in `main.ts` startup).
 
-### V2.0+ Features (Temporal State & Memory)
+```typescript
+// Correct usage
+const prompt = promptService.render('concept', { genre, style, length })
+const result = await llmClient.generate({ prompt, ... })
+```
 
-**TemporalState** (`services/TemporalStateService.ts`)
-- Aggregates: current chapter, story summary, active conflicts, active foreshadowing, character states, world state
-
-**EventLog** (`services/EventLogService.ts`)
-- Long-term searchable event logs from chapters
-- Filterable by type, importance, characters
-
-**StateSnapshot** (`services/SnapshotService.ts`)
-- Auto-generated every 5 chapters
-- Manual snapshots supported
-
-**ChapterVersion** (`services/ChapterVersionService.ts`)
-- Tracks generation, polish, accept, restore versions
-- Version history and rollback
-
-**LiveStateCache** (`services/LiveStateCacheService.ts`)
-- Fast-read cache for ContextBuilder
-
-**Memory Pipeline** (triggered on chapter acceptance)
-1. Generate chapter summary
-2. Extract story events
-3. Update character states
-4. Track foreshadowing
-5. Update temporal state
-6. Refresh live cache
-7. Create snapshot (if at interval)
-
-### V3.0 Scene-Level Generation (`services/scene/V30SceneServices.ts`)
-
-Reactive scene-by-scene generation:
-1. Plan 3-7 scenes per chapter
-2. Generate each scene
-3. Validate scene (8 dimensions)
-4. Repair if needed (with retry loop)
-5. Extract state patches
-6. Compose scenes into full chapter
-
-Use `mode: 'scene'` in chapter generation API.
-
-### Frontend Architecture (apps/web/)
-
-**Pages** (`app/`)
-- Next.js 14 App Router
-- Project list, project detail, concept selection, outline editing, chapter viewing
-- Diagnostics page for temporal state, events, snapshots
-
-**API Client** (`lib/api.ts`)
-- Centralized API calls to backend
-- Uses shared types from `@novel-agent/shared`
+There is no `getPrompt()` or `fillTemplate()` method — use `promptService.render(stage, variables)` only.
 
 ### State Machine
 
-Project status flows: `INIT → CONCEPT_GENERATED → CONCEPT_SELECTED → SETTING_GENERATED → CHARACTER_GENERATED → OUTLINE_GENERATED → (READY_FOR_NEXT_CHAPTER ↔ CHAPTER_GENERATED → CHAPTER_REVIEWED → CHAPTER_POLISHED) → COMPLETED`
+22 statuses defined in `packages/shared/src/types/status.ts`. The transition map (`STATE_TRANSITIONS`) maps actions to allowed source statuses. **Intermediate generating states** (e.g., `CONCEPT_GENERATING`, `CHAPTER_GENERATING`, `CHAPTER_POST_PROCESSING`) exist but are not in the transition map — they are set transiently during async operations.
 
-State transitions enforced by `ProjectStateGuard.assertProjectInStatus()`.
+Complete lifecycle:
+```
+INIT → CONCEPT_GENERATING → CONCEPT_GENERATED → CONCEPT_SELECTED → SETTING_GENERATING → SETTING_GENERATED → CHARACTER_GENERATING → CHARACTER_GENERATED → OUTLINE_GENERATING → OUTLINE_GENERATED →
+(READY_FOR_NEXT_CHAPTER ↔ CHAPTER_GENERATING → CHAPTER_GENERATED → CHAPTER_REVIEWING → CHAPTER_REVIEWED → CHAPTER_POLISHING → CHAPTER_POLISHED → CHAPTER_POST_PROCESSING → READY_FOR_NEXT_CHAPTER)
+↔ FAILED (recoverable via WorkflowRecoveryService)
+```
 
-### LLM Integration
+Post-processing states: `CHAPTER_POST_PROCESSING` and `CHAPTER_POST_PROCESSING_FAILED` occur between polish acceptance and `READY_FOR_NEXT_CHAPTER`. Retry via `retryPostProcess` action.
 
-**Configuration** (`.env`)
-- `LLM_PROVIDER`: "mock" or "openai"
-- `LLM_MODEL`: model name
-- `OPENAI_API_KEY`, `OPENAI_BASE_URL`: for OpenAI-compatible APIs
+There is no `COMPLETED` status in the enum — projects loop between `READY_FOR_NEXT_CHAPTER` and chapter generation indefinitely.
 
-**Client** (`services/LLMClient.ts`)
-- Unified LLM interface
-- Mock mode returns structured test data
-- OpenAI mode calls API with prompts
+### V2.0+ Memory System (triggered on chapter acceptance)
 
-## Database Schema
+1. Generate chapter summary → `ChapterSummary`
+2. Extract story events → `StoryEvent` + `EventLog`
+3. Update character states → `CharacterState`
+4. Track foreshadowing → `ForeshadowingItem`
+5. Update temporal state → `TemporalState`
+6. Refresh live cache → `LiveStateCache`
+7. Create snapshot (if at 5-chapter interval) → `StateSnapshot`
+8. V2.5: experience evaluation → `ExperienceEvaluation` + `TensionCurvePoint`
 
-SQLite database with Prisma ORM. Key models:
-- `NovelProject` - main project entity with status tracking
-- `NovelConcept`, `WorldSetting`, `CharacterCard`, `NovelOutline` - planning phase
-- `NovelChapter`, `ChapterReview` - chapter content and reviews
-- `ChapterSummary`, `StoryEvent`, `CharacterState`, `ForeshadowingItem` - memory pipeline outputs
-- `TemporalState`, `EventLog`, `StateSnapshot`, `ChapterVersion`, `LiveStateCache` - V2.0 memory system
-- `ScenePlan`, `SceneDraft`, `SceneValidation`, `SceneRepair` - V3.0 scene generation
+### V3.0 Scene-Level Generation
+
+In `scene/V30SceneServices.ts`: plan scenes → generate each → validate (8 dimensions) → repair if needed → extract state patches → compose into full chapter. Use `mode: 'scene'` in chapter generation API.
+
+### Frontend (apps/web/)
+
+Next.js 14 App Router. Key pages under `app/projects/[id]/`: detail, concepts, outline, chapters, diagnostics. Large single-file components: `diagnostics/page.tsx` (50KB) and `chapters/[chapterNo]/page.tsx` (45KB). API client centralized in `lib/api.ts` using shared types.
+
+## Database
+
+SQLite via Prisma. 28 models total. Schema in `prisma/schema.prisma`. Key model groups:
+
+- **Planning**: `NovelProject`, `NovelConcept`, `WorldSetting`, `CharacterCard`, `NovelOutline`
+- **Chapter**: `NovelChapter`, `ChapterReview`
+- **Memory/V2.0**: `ChapterSummary`, `StoryEvent`, `CharacterState`, `ForeshadowingItem`, `TemporalState`, `EventLog`, `StateSnapshot`, `ChapterVersion`, `LiveStateCache`
+- **V2.5 Knowledge**: `KnowledgeEntry`, `GenreRule`, `WritingTemplate`, `StyleCorpus`, `ExperienceRule`, `ExperienceEvaluation`, `TensionCurvePoint`
+- **V3.0 Scene**: `ScenePlan`, `SceneDraft`, `SceneValidation`, `SceneRepair`, `SceneStatePatch`, `SceneLoopRun`, `ChapterComposition`
+- **Other**: `ProjectConstraint`, `AiGenerationLog`, `LLMSettings`, `RetrievalLog`
 
 ## Testing
 
-- Framework: Vitest
-- Config: `apps/api/vitest.config.ts`
-- Single fork mode, no parallelism (due to database state)
-- Test file: `apps/api/test/workflow.test.ts`
-- Tests cover full workflow from concept to accepted chapter with memory pipeline
+- Vitest, single fork mode (`singleFork: true`), no parallelism (database state conflicts)
+- 5-minute test timeout (LLM calls are slow)
+- Only one test file: `apps/api/test/workflow.test.ts`
+- Uses `TEST_PREFIX` for project naming, `afterAll()` cleanup
+- Helper: `buildProjectToOutline()` for workflow setup
 
 ## Environment Variables
 
@@ -198,55 +165,54 @@ APP_ENV="development"
 LOG_LEVEL="debug"
 ```
 
+Mock mode (`LLM_PROVIDER="mock"`): returns structured test data, no API calls needed.
+
 ## Important Patterns
 
 ### Workflow Recovery
 
-If a workflow fails mid-step, `WorkflowRecoveryService.ts` can infer the correct project status from database state. Used to recover from crashes and restore valid status.
+`WorkflowRecoveryService.ts` infers correct project status from database state after crashes. `NovelOrchestrator` calls `preserveRecoverableStatus()` on failure to auto-recover.
 
-### Context Building
+### Context Building (V2/V2.5)
 
-For chapter 2+, `ContextBuilder.ts` assembles:
-- Previous chapter summaries
-- Recent story events
-- Current character states
-- Active foreshadowing
-- Temporal state
-
-This context is injected into continuation chapter prompts.
-
-### Prompt Template System
-
-Prompts in `prompts/` are not raw LLM prompts. They use a custom template system. Register templates with `registerAllPrompts()` before making LLM calls.
+For chapter 2+, `ContextBuilder.ts` assembles: project info, selected concept, temporal state, latest snapshot, recent chapter summaries, important events, related events, character states, active foreshadowing, current outline, constraints, knowledge context. Falls back from V2.5 → V2 → V1.5 context if earlier versions are unavailable.
 
 ### Error Handling
 
-Custom error codes in `utils/errors.ts`. `AppError` with `ErrorCode` enum. All routes use centralized error handler that returns structured error responses.
+`AppError` with `ErrorCode` enum in `utils/errors.ts`. All routes use centralized error handler returning `{success: false, error: {code, message}}`. Use `ProjectStateGuard` for 409 status transition errors.
+
+### Shared Types
+
+Always import from `@novel-agent/shared` — never duplicate types between frontend and backend. The shared package defines `ProjectStatus`, `STATE_TRANSITIONS`, `getAllowedActions()`, all DTO interfaces.
+
+## Troubleshooting
+
+**Port conflict (3000/3001)**: `netstat -ano | findstr :3001` then `taskkill /PID <pid> /F`, or use `PORT=3002 pnpm dev:api`.
+
+**Prisma client errors**: `rm -rf node_modules/.prisma && rm -rf apps/api/node_modules/.prisma && pnpm install && cd apps/api && npx prisma generate`.
+
+**Next.js cache corruption**: Stop dev server, `Remove-Item -Recurse -Force apps/web/.next`, restart. Never run `next build` while `next dev` is active.
+
+**Debug mode**: `LOG_LEVEL=debug pnpm dev:api`. AI generation logs in `AiGenerationLog` table (view via `pnpm db:studio`).
 
 ## Development Notes
 
-**Next.js Cache Issue**: Don't run `next build` while `next dev` is active. This can corrupt the `.next` directory. If this happens:
-```bash
-# Stop web server, then:
-Remove-Item -Recurse -Force apps/web/.next
-pnpm dev:web
-```
+- No project-level ESLint or Prettier config exists
+- Migration scripts: `apps/api/scripts/migrate-v15-to-v20.ts` (V2.0), `prisma/apply_v25_migration.js` (V2.5), `prisma/apply_v30_migration.js` (V3.0)
+- `pnpm-workspace.yaml` includes `allowBuilds` for native modules (better-sqlite3, prisma)
 
-**Database Initialization**: Use `npx prisma db push` in `apps/api` directory, or run the SQL in `prisma/init.sql` with sql.js.
+## Git Workflow
 
-**Migration Scripts**:
-- `apps/api/scripts/migrate-v15-to-v20.ts` - migrates old projects to V2.0 schema
-- `prisma/apply_v25_migration.js` - applies V2.5 knowledge schema
-- `prisma/apply_v30_migration.js` - applies V3.0 scene schema
+Conventional commit format: `<type>: <description>`. Types: feat, fix, refactor, docs, test, chore, perf, ci. Branch naming: `feat/`, `fix/`, `refactor/`, `v2.0/`, `v3.0/`, `codex/`.
 
-**Shared Types**: Always import types from `@novel-agent/shared` rather than duplicating between frontend and backend.
+## Key Files
 
-## Key Files to Understand
-
-- `apps/api/src/services/NovelOrchestrator.ts` - main workflow coordinator
-- `apps/api/src/services/ProjectStateGuard.ts` - state machine enforcement
-- `apps/api/src/services/ContextBuilder.ts` - context assembly for chapter generation
-- `apps/api/src/services/MemoryPipelineService.ts` - post-acceptance memory updates
-- `apps/api/src/prompts/index.ts` - prompt registration system
-- `prisma/schema.prisma` - complete database schema
-- `packages/shared/src/types/project.ts` - core type definitions
+- [NovelOrchestrator.ts](apps/api/src/services/NovelOrchestrator.ts) — workflow coordinator + continuation logic
+- [ProjectStateGuard.ts](apps/api/src/services/ProjectStateGuard.ts) — state machine enforcement
+- [ContextBuilder.ts](apps/api/src/services/ContextBuilder.ts) — chapter context assembly
+- [MemoryPipelineService.ts](apps/api/src/services/MemoryPipelineService.ts) — post-acceptance memory updates
+- [LLMClient.ts](apps/api/src/services/LLMClient.ts) — unified LLM interface
+- [PromptService.ts](apps/api/src/services/PromptService.ts) — template rendering
+- [status.ts](packages/shared/src/types/status.ts) — state machine definitions (the source of truth)
+- [project.ts](packages/shared/src/types/project.ts) — all DTO interfaces
+- [schema.prisma](prisma/schema.prisma) — complete database schema

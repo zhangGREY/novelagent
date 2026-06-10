@@ -26,6 +26,7 @@ import { chapterVersionService } from './ChapterVersionService'
 import { experienceEvaluationService, tensionCurveService } from './V25KnowledgeServices'
 import { reactiveGenerationLoop } from './scene/V30SceneServices'
 import { workflowRecoveryService } from './WorkflowRecoveryService'
+import { projectLock } from '../utils/projectLock'
 
 export class NovelOrchestrator {
   private async preserveRecoverableStatus(projectId: string, fallbackStatus = 'FAILED') {
@@ -76,6 +77,8 @@ export class NovelOrchestrator {
   }
 
  async generateChapter(projectId: string, chapterNo: number, options: { mode?: 'chapter' | 'scene' } = {}) {
+   projectLock.acquire(projectId, '生成章节')
+   try {
    const project = await projectRepository.findById(projectId)
    if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
    ProjectStateGuard.assertProjectInStatus(project, ['OUTLINE_GENERATED', 'READY_FOR_NEXT_CHAPTER'], 'generateChapter')
@@ -95,20 +98,27 @@ export class NovelOrchestrator {
      }
      return await chapterGenerator.generate(projectId, chapterNo)
    } catch (e) { await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED'); throw e }
+   } finally { projectLock.release(projectId) }
  }
 
   async reviewChapter(projectId: string, chapterNo: number) {
+    projectLock.acquire(projectId, '审阅章节')
+    try {
     const project = await projectRepository.findById(projectId)
     if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
     ProjectStateGuard.assertProjectInStatus(project, ['CHAPTER_GENERATED'], 'reviewChapter')
     try { return await reviewGenerator.generate(projectId, chapterNo) } catch (e) { await this.preserveRecoverableStatus(projectId); throw e }
+    } finally { projectLock.release(projectId) }
   }
 
   async polishChapter(projectId: string, chapterNo: number) {
+    projectLock.acquire(projectId, '润色章节')
+    try {
     const project = await projectRepository.findById(projectId)
     if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
     ProjectStateGuard.assertProjectInStatus(project, ['CHAPTER_REVIEWED', 'CHAPTER_POLISHED'], 'polishChapter')
     try { return await polishGenerator.generate(projectId, chapterNo) } catch (e) { await this.preserveRecoverableStatus(projectId); throw e }
+    } finally { projectLock.release(projectId) }
   }
 
  private async runAcceptedChapterPostProcess(projectId: string, chapterNo: number) {
@@ -145,6 +155,8 @@ export class NovelOrchestrator {
  }
 
  async acceptChapter(projectId: string, chapterNo: number) {
+   projectLock.acquire(projectId, '采纳章节')
+   try {
    const project = await projectRepository.findById(projectId)
    if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
    ProjectStateGuard.assertProjectInStatus(project, ['CHAPTER_POLISHED'], 'acceptChapter')
@@ -153,9 +165,12 @@ export class NovelOrchestrator {
      await chapterRepository.update(projectId, chapterNo, { finalContent: chapter.polishedContent, status: 'FINAL' })
    }
    return this.runAcceptedChapterPostProcess(projectId, chapterNo)
+   } finally { projectLock.release(projectId) }
  }
 
  async acceptOriginalChapter(projectId: string, chapterNo: number) {
+   projectLock.acquire(projectId, '采纳原稿')
+   try {
    const project = await projectRepository.findById(projectId)
    if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
    ProjectStateGuard.assertProjectInStatus(project, ['CHAPTER_REVIEWED', 'CHAPTER_POLISHED'], 'acceptOriginalChapter')
@@ -163,6 +178,7 @@ export class NovelOrchestrator {
    if (!chapter?.content) throw new AppError(ErrorCode.VALIDATION_ERROR, 'No original content, cannot accept directly')
    await chapterRepository.update(projectId, chapterNo, { finalContent: chapter.content, status: 'FINAL' })
    return this.runAcceptedChapterPostProcess(projectId, chapterNo)
+   } finally { projectLock.release(projectId) }
  }
  async useOriginalAsFinal(projectId: string, chapterNo: number) {
    const chapter = await chapterRepository.findByProjectAndNo(projectId, chapterNo)
@@ -204,6 +220,8 @@ export class NovelOrchestrator {
    return result
  }
   async generateNextChapter(projectId: string, options: { autoReviewAndPolish?: boolean } = {}) {
+    projectLock.acquire(projectId, '生成下一章')
+    try {
     const project = await projectRepository.findById(projectId)
     if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
     ProjectStateGuard.assertProjectInStatus(project, ['READY_FOR_NEXT_CHAPTER'], 'generateNextChapter')
@@ -298,9 +316,12 @@ export class NovelOrchestrator {
       if (!(e instanceof AppError)) { await this.preserveRecoverableStatus(projectId); logger.error('Next chapter generation failed: ' + String(e)) }
       throw e
     }
+    } finally { projectLock.release(projectId) }
   }
 
   async batchGenerateChapters(projectId: string, count: 1 | 3 | 5, autoAcceptPolished: boolean) {
+    projectLock.acquire(projectId, '批量生成章节')
+    try {
     if (![1, 3, 5].includes(count)) throw new AppError(ErrorCode.VALIDATION_ERROR, 'count must be 1, 3, or 5', 400)
     const project = await projectRepository.findById(projectId)
     if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
@@ -313,39 +334,14 @@ export class NovelOrchestrator {
       generatedChapters.push(chapter)
     }
     return generatedChapters
+    } finally { projectLock.release(projectId) }
   }
-
- async postProcessAcceptedChapter(projectId: string, chapterNo: number) {
-   logger.info('Post-processing chapter ' + chapterNo + ' for project ' + projectId)
-   const failures: string[] = []
-   try { await this.generateChapterSummary(projectId, chapterNo) } catch (e) { const msg = 'Summary: ' + String(e); failures.push(msg); logger.warn(msg) }
-   try { await this.extractStoryEvents(projectId, chapterNo) } catch (e) { const msg = 'Events: ' + String(e); failures.push(msg); logger.warn(msg) }
-   try { await this.updateCharacterStates(projectId, chapterNo) } catch (e) { const msg = 'CharacterState: ' + String(e); failures.push(msg); logger.warn(msg) }
-   try { await this.trackForeshadowing(projectId, chapterNo) } catch (e) { const msg = 'Foreshadowing: ' + String(e); failures.push(msg); logger.warn(msg) }
-   if (failures.length === 4) {
-     throw new Error('All post-processing steps failed: ' + failures.join('; '))
-   }
- }
 
   async generateChapterSummary(projectId: string, chapterNo: number) { return chapterSummaryGenerator.generate(projectId, chapterNo) }
   async extractStoryEvents(projectId: string, chapterNo: number) { return storyEventExtractor.extract(projectId, chapterNo) }
   async updateCharacterStates(projectId: string, chapterNo: number) { return characterStateUpdater.update(projectId, chapterNo) }
   async trackForeshadowing(projectId: string, chapterNo: number) { return foreshadowingTracker.track(projectId, chapterNo) }
 
-  async runMvpFlow(projectId: string) {
-    await this.generateConcepts(projectId)
-    const concepts = await conceptRepository.findByProjectId(projectId)
-    const firstConcept = concepts[0]
-    if (!firstConcept) throw new AppError(ErrorCode.CONCEPT_NOT_FOUND, 'No concepts generated', 404)
-    await this.selectConcept(projectId, firstConcept.id)
-    await this.generateSetting(projectId)
-    await this.generateCharacters(projectId)
-    await this.generateOutline(projectId)
-    await this.generateChapter(projectId, 1)
-    await this.reviewChapter(projectId, 1)
-    await this.polishChapter(projectId, 1)
-    await this.acceptChapter(projectId, 1)
-  }
 }
 
 export const orchestrator = new NovelOrchestrator()

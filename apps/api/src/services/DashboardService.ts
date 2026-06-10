@@ -5,6 +5,7 @@ import {
   LongformProgress,
   NextBestAction,
   ProjectDto,
+  STATUS_ACTION_LABELS,
 } from '@novel-agent/shared'
 import { prisma } from '../lib/prisma'
 import { AppError, ErrorCode } from '../utils/errors'
@@ -14,33 +15,8 @@ import { workflowRecoveryService } from './WorkflowRecoveryService'
 const TARGET_CHAPTER_COUNT = 500
 const OUTLINE_STAGE_SIZE = 30
 
-const STATUS_LABELS: Record<string, string> = {
-  INIT: '待开始',
-  FAILED: '生成失败',
-  CONCEPT_GENERATING: '创意生成中',
-  CONCEPT_GENERATED: '待选择创意',
-  CONCEPT_SELECTED: '创意已选择',
-  SETTING_GENERATING: '世界观生成中',
-  SETTING_GENERATED: '世界观已完成',
-  CHARACTER_GENERATING: '人物生成中',
-  CHARACTER_GENERATED: '人物已完成',
-  OUTLINE_GENERATING: '大纲生成中',
-  OUTLINE_GENERATED: '大纲已完成',
-  CHAPTER_GENERATING: '章节生成中',
-  CHAPTER_GENERATED: '待自检',
-  CHAPTER_REVIEWING: '自检中',
-  CHAPTER_REVIEWED: '待润色',
-  CHAPTER_POLISHING: '润色中',
-  CHAPTER_POLISHED: '待接受',
-  CHAPTER_POST_PROCESSING: '记忆写入中',
-  CHAPTER_POST_PROCESSING_FAILED: '记忆写入失败',
-  READY_FOR_NEXT_CHAPTER: '可生成下一章',
-  BATCH_GENERATING: '批量生成中',
-  FINAL: '已接受',
-}
-
 function statusLabel(status?: string) {
-  return status ? STATUS_LABELS[status] || status : '未生成'
+  return status ? STATUS_ACTION_LABELS[status] || status : '未生成'
 }
 
 function parseJsonField(value: any, fallback: any) {
@@ -412,7 +388,19 @@ export class DashboardService {
         worldSetting: true,
         characters: { orderBy: { createdAt: 'asc' } },
         outlines: { orderBy: { chapterNo: 'asc' } },
-        chapters: { orderBy: { chapterNo: 'asc' } },
+        chapters: {
+          orderBy: { chapterNo: 'asc' },
+          select: {
+            id: true,
+            chapterNo: true,
+            title: true,
+            status: true,
+            wordCount: true,
+            finalContent: true,
+            createdAt: true,
+            updatedAt: true,
+          },
+        },
       },
     })
     if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
@@ -429,6 +417,13 @@ export class DashboardService {
     const currentChapterNo = Math.max(1, generatedChapterNo || acceptedChapterNo + 1)
     const targetChapterNo = project.status === 'READY_FOR_NEXT_CHAPTER' ? Math.max(1, acceptedChapterNo + 1) : currentChapterNo
     const currentChapter = project.chapters.find((chapter) => chapter.chapterNo === currentChapterNo)
+    // Fetch content presence for current chapter separately to avoid loading all chapter text
+    const currentChapterContent = currentChapter
+      ? await prisma.novelChapter.findUnique({
+          where: { id: currentChapter.id },
+          select: { content: true, polishedContent: true },
+        })
+      : null
     const nextOutline = project.outlines.find((outline) => outline.chapterNo === targetChapterNo)
     const recentOutlines = project.outlines
       .filter((outline) => outline.chapterNo >= Math.max(1, targetChapterNo - 5) && outline.chapterNo <= targetChapterNo + 5)
@@ -640,8 +635,8 @@ export class DashboardService {
             title: currentChapter.title,
             status: currentChapter.status,
             wordCount: currentChapter.wordCount ?? undefined,
-            hasContent: Boolean(currentChapter.content),
-            hasPolishedContent: Boolean(currentChapter.polishedContent),
+            hasContent: Boolean(currentChapterContent?.content),
+            hasPolishedContent: Boolean(currentChapterContent?.polishedContent),
             hasFinalContent: Boolean(currentChapter.finalContent),
             updatedAt: currentChapter.updatedAt.toISOString(),
           }
