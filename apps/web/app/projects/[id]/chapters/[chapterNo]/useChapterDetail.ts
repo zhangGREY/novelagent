@@ -1,0 +1,343 @@
+'use client'
+
+import { useCallback, useEffect, useState } from 'react'
+import { api, apiFetch } from '@/lib/api'
+import type {
+  ChapterDto,
+  ProjectWithChaptersDto,
+  ChapterVersionEntry,
+  ExperienceEvaluation,
+  MemoryPipelineResult,
+  ScenePlan,
+  SceneDraft,
+  SceneLoopRun,
+  ChapterComposition,
+  SceneDetail,
+  ReviewData,
+  PolishData,
+  ChapterReviewState,
+  AiGenerationLog,
+  BatchGenerateResult,
+  NextChapterResult,
+  PostProcessResult,
+} from '@/lib/api-types'
+
+function parseJson(raw: unknown) {
+  if (!raw) return null
+  try {
+    return typeof raw === 'string' ? JSON.parse(raw) : raw
+  } catch {
+    return null
+  }
+}
+
+export function useChapterDetail(projectId: string, chapterNo: number) {
+  const [chapter, setChapter] = useState<ChapterDto | null>(null)
+  const [project, setProject] = useState<ProjectWithChaptersDto | null>(null)
+  const [allChapters, setAllChapters] = useState<ChapterDto[]>([])
+  const [versions, setVersions] = useState<ChapterVersionEntry[]>([])
+  const [experienceEvaluation, setExperienceEvaluation] = useState<ExperienceEvaluation | null>(null)
+  const [scenePlans, setScenePlans] = useState<ScenePlan[]>([])
+  const [sceneDrafts, setSceneDrafts] = useState<SceneDraft[]>([])
+  const [sceneLoopRuns, setSceneLoopRuns] = useState<SceneLoopRun[]>([])
+  const [sceneComposition, setSceneComposition] = useState<ChapterComposition | null>(null)
+  const [sceneDetails, setSceneDetails] = useState<Record<number, SceneDetail>>({})
+  const [expandedSceneNo, setExpandedSceneNo] = useState<number | null>(null)
+  const [reviewData, setReviewData] = useState<ReviewData | null>(null)
+  const [polishedReviewData, setPolishedReviewData] = useState<ReviewData | null>(null)
+  const [polishData, setPolishData] = useState<PolishData | null>(null)
+  const [pipelineResult, setPipelineResult] = useState<MemoryPipelineResult | null>(null)
+  const [restoreConfirm, setRestoreConfirm] = useState<string | null>(null)
+  const [showVersions, setShowVersions] = useState(false)
+  const [viewMode, setViewMode] = useState<'single' | 'compare'>('single')
+  const [batchProgress, setBatchProgress] = useState<{ target: number; completed: number; message: string } | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [generating, setGenerating] = useState('')
+  const [error, setError] = useState('')
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const [chapterData, logsData, projectData, reviewState] = await Promise.all([
+        apiFetch<ChapterDto>('/projects/' + projectId + '/chapters/' + chapterNo),
+        apiFetch<AiGenerationLog[]>('/projects/' + projectId + '/logs'),
+        apiFetch<ProjectWithChaptersDto>('/projects/' + projectId),
+        api.getChapterReviewState(projectId, chapterNo).catch(() => null),
+      ])
+      setChapter(chapterData)
+      setProject(projectData)
+      setAllChapters(projectData?.chapters || [])
+      try { setVersions(await api.getChapterVersions(projectId, chapterNo)) } catch { setVersions([]) }
+      try { setExperienceEvaluation(await api.getChapterExperienceEvaluation(projectId, chapterNo)) } catch { setExperienceEvaluation(null) }
+      try {
+        const [plans, drafts, runs, composition] = await Promise.all([
+          api.getScenePlans(projectId, chapterNo),
+          api.getSceneDrafts(projectId, chapterNo),
+          api.getSceneLoopRuns(projectId, chapterNo),
+          api.getSceneComposition(projectId, chapterNo),
+        ])
+        setScenePlans(plans)
+        setSceneDrafts(drafts)
+        setSceneLoopRuns(runs)
+        setSceneComposition(composition)
+      } catch {
+        setScenePlans([])
+        setSceneDrafts([])
+        setSceneLoopRuns([])
+        setSceneComposition(null)
+      }
+
+      const logs = logsData || []
+      const polishLogs = logs.filter((log) => ['polish', 'polish_v25'].includes(log.stage) && log.parsedResult)
+      const currentPolish = polishLogs.map((log) => parseJson(log.parsedResult)).find((data) => !data?.chapterNo || Number(data.chapterNo) === chapterNo)
+      const typedReviewState = reviewState as ChapterReviewState | null
+      setReviewData(typedReviewState?.originalReview || null)
+      setPolishedReviewData(typedReviewState?.polishedReview || null)
+      setPolishData(currentPolish as PolishData || null)
+    } catch (e: unknown) {
+      const message = e instanceof Error ? e.message : '加载章节失败'
+      setError(message)
+    } finally {
+      setLoading(false)
+    }
+  }, [projectId, chapterNo])
+
+  useEffect(() => { load() }, [load])
+
+  const handleAction = async (action: string) => {
+    const currentProjectStatus = project?.status || chapter?.status || ''
+    if (action === 'review' && currentProjectStatus === 'FAILED' && chapter?.status === 'CHAPTER_GENERATED') {
+      setGenerating('recover-review')
+      setError('')
+      try {
+        await api.recoverWorkflowState(projectId)
+        await apiFetch<PostProcessResult>('/projects/' + projectId + '/chapters/' + chapterNo + '/review', { method: 'POST' })
+        await load()
+      } catch (e: unknown) {
+        setError(e instanceof Error ? e.message : '恢复并自检失败')
+      } finally {
+        setGenerating('')
+      }
+      return
+    }
+    if (action === 'review' && currentProjectStatus !== 'CHAPTER_GENERATED') {
+      setError(currentProjectStatus === 'CHAPTER_REVIEWED' ? '本章已经完成自检，请继续润色优化。' : '当前状态不能自检，请回到工作台查看推荐下一步。')
+      await load()
+      return
+    }
+    if (action === 'polish' && !['CHAPTER_REVIEWED', 'CHAPTER_POLISHED'].includes(currentProjectStatus)) {
+      setError(currentProjectStatus === 'CHAPTER_POLISHED' ? '本章已经完成润色，请继续接受优化版。' : '当前状态不能润色，请先完成自检。')
+      await load()
+      return
+    }
+    if (action === 'accept' && currentProjectStatus !== 'CHAPTER_POLISHED') {
+      setError(currentProjectStatus === 'READY_FOR_NEXT_CHAPTER' ? '本章已经接受完成，可以生成下一章。' : '当前状态不能接受，请先完成润色。')
+      await load()
+      return
+    }
+    setGenerating(action)
+    setError('')
+    try {
+      const result = await apiFetch<PostProcessResult>('/projects/' + projectId + '/chapters/' + chapterNo + '/' + action, { method: 'POST' })
+      if (action === 'accept' && result?.pipelineResult) setPipelineResult(result.pipelineResult)
+      await load()
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : '操作失败')
+    } finally {
+      setGenerating('')
+    }
+  }
+
+  const handleReviewPolished = async () => {
+    setGenerating('review-polished')
+    setError('')
+    try {
+      const result = await api.reviewPolishedChapter(projectId, chapterNo)
+      const typedResult = result as { review?: ReviewData } | null
+      setPolishedReviewData(typedResult?.review || null)
+      await load()
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : '优化版复检失败')
+    } finally {
+      setGenerating('')
+    }
+  }
+
+  const handleRetryPostProcess = async () => {
+    setGenerating('post-process')
+    setError('')
+    try {
+      const result = await api.retryPostProcess(projectId, chapterNo) as PostProcessResult
+      if (result?.pipelineResult) setPipelineResult(result.pipelineResult)
+      await load()
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : '后处理失败')
+    } finally {
+      setGenerating('')
+    }
+  }
+
+  const handleGenerateNext = async () => {
+    setGenerating('next')
+    setError('')
+    try {
+      const data = await api.generateNextChapter(projectId) as NextChapterResult
+      return data.chapterNo
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : '生成下一章失败')
+      return undefined
+    } finally {
+      setGenerating('')
+    }
+  }
+
+  const handleBatchGenerate = async (count: number) => {
+    if (!confirm('批量生成 ' + count + ' 章会自动自检、润色并接受每章。是否继续？')) return
+    setGenerating('batch-' + count)
+    setError('')
+    setBatchProgress({ target: count, completed: 0, message: '服务端正在按顺序生成、自检、润色并接受章节。' })
+    try {
+      const generated = await api.batchGenerateChapters(projectId, count as 1 | 3 | 5) as BatchGenerateResult[]
+      setBatchProgress({ target: count, completed: generated.length, message: '批量生成完成，已接受 ' + generated.length + ' 章。' })
+      if (generated.length > 0) return generated[generated.length - 1].chapterNo
+      return undefined
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : '批量生成失败')
+      return undefined
+    } finally {
+      setGenerating('')
+    }
+  }
+
+  const handleExperienceEvaluate = async () => {
+    setGenerating('experience')
+    setError('')
+    try {
+      setExperienceEvaluation(await api.evaluateChapterExperience(projectId, chapterNo))
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : '经验评分失败')
+    } finally {
+      setGenerating('')
+    }
+  }
+
+  const handleSceneLoop = async () => {
+    setGenerating('scene-loop')
+    setError('')
+    try {
+      await api.generateSceneLoop(projectId, chapterNo, { forceReplan: scenePlans.length === 0, autoCompose: true })
+      await load()
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : '场景级生成失败')
+    } finally {
+      setGenerating('')
+    }
+  }
+
+  const handlePlanScenes = async () => {
+    setGenerating('scene-plan')
+    setError('')
+    try {
+      setScenePlans(await api.planScenes(projectId, chapterNo, true))
+      await load()
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : '场景规划失败')
+    } finally {
+      setGenerating('')
+    }
+  }
+
+  const loadSceneDetail = async (sceneNo: number) => {
+    const detail = await api.getSceneDetail(projectId, chapterNo, sceneNo) as unknown as SceneDetail
+    setSceneDetails((prev) => ({ ...prev, [sceneNo]: detail }))
+    setExpandedSceneNo(sceneNo)
+    return detail
+  }
+
+  const handleSceneAction = async (sceneNo: number, action: 'generate' | 'validate' | 'repair') => {
+    setGenerating('scene-' + action + '-' + sceneNo)
+    setError('')
+    try {
+      if (action === 'generate') await api.generateScene(projectId, chapterNo, sceneNo)
+      if (action === 'validate') await api.validateScene(projectId, chapterNo, sceneNo)
+      if (action === 'repair') await api.repairScene(projectId, chapterNo, sceneNo)
+      await load()
+      await loadSceneDetail(sceneNo)
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : '场景操作失败')
+    } finally {
+      setGenerating('')
+    }
+  }
+
+  const handleComposeScenes = async () => {
+    setGenerating('scene-compose')
+    setError('')
+    try {
+      setSceneComposition(await api.composeScenes(projectId, chapterNo))
+      await load()
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : '章节合成失败')
+    } finally {
+      setGenerating('')
+    }
+  }
+
+  const handleRestoreVersion = async (versionId: string) => {
+    try {
+      await api.restoreChapterVersion(projectId, chapterNo, versionId)
+      setRestoreConfirm(null)
+      await load()
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : '恢复版本失败')
+    }
+  }
+
+  return {
+    // Data
+    chapter,
+    project,
+    allChapters,
+    versions,
+    experienceEvaluation,
+    scenePlans,
+    sceneDrafts,
+    sceneLoopRuns,
+    sceneComposition,
+    sceneDetails,
+    expandedSceneNo,
+    reviewData,
+    polishedReviewData,
+    polishData,
+    pipelineResult,
+    restoreConfirm,
+    showVersions,
+    viewMode,
+    batchProgress,
+    loading,
+    generating,
+    error,
+    // Setters
+    setRestoreConfirm,
+    setShowVersions,
+    setViewMode,
+    setExpandedSceneNo,
+    setPipelineResult,
+    setError,
+    // Actions
+    load,
+    handleAction,
+    handleReviewPolished,
+    handleRetryPostProcess,
+    handleGenerateNext,
+    handleBatchGenerate,
+    handleExperienceEvaluate,
+    handleSceneLoop,
+    handlePlanScenes,
+    loadSceneDetail,
+    handleSceneAction,
+    handleComposeScenes,
+    handleRestoreVersion,
+  }
+}

@@ -1,12 +1,31 @@
 import { prisma } from '../lib/prisma'
 
+const CHAPTER_LIST_SELECT = {
+  id: true,
+  chapterNo: true,
+  title: true,
+  status: true,
+  wordCount: true,
+  createdAt: true,
+} as const
+
 export class ChapterRepository {
   async create(data: any) {
     return prisma.novelChapter.create({ data })
   }
 
-  async findByProjectId(projectId: string) {
-    return prisma.novelChapter.findMany({ where: { projectId }, orderBy: { chapterNo: 'asc' } })
+  async findByProjectId(projectId: string, options?: { skip?: number; take?: number; select?: boolean }) {
+    return prisma.novelChapter.findMany({
+      where: { projectId },
+      orderBy: { chapterNo: 'asc' },
+      ...(options?.select ? { select: CHAPTER_LIST_SELECT } : {}),
+      ...(options?.skip !== undefined ? { skip: options.skip } : {}),
+      ...(options?.take !== undefined ? { take: options.take } : {}),
+    })
+  }
+
+  async countByProjectId(projectId: string) {
+    return prisma.novelChapter.count({ where: { projectId } })
   }
 
   async findByProjectAndNo(projectId: string, chapterNo: number) {

@@ -3,6 +3,7 @@ import { orchestrator } from '../services/NovelOrchestrator'
 import { outlineRepository } from '../repositories/OutlineRepository'
 import { outlineGenerator } from '../services/OutlineGenerator'
 import { projectIdParam, outlineIdParam } from '../utils/routeSchemas'
+import { parsePagination } from '../utils/pagination'
 
 export async function outlineRoutes(server: FastifyInstance) {
   server.post('/projects/:id/outlines/generate', { schema: { params: projectIdParam } }, async (request) => {
@@ -14,8 +15,16 @@ export async function outlineRoutes(server: FastifyInstance) {
 
   server.get('/projects/:id/outlines', { schema: { params: projectIdParam } }, async (request) => {
     const { id } = request.params as { id: string }
-    const outlines = await outlineRepository.findByProjectId(id)
-    return { success: true, data: outlines }
+    const { page, limit } = parsePagination(request.query as Record<string, string | undefined>)
+    const [outlines, total] = await Promise.all([
+      outlineRepository.findByProjectId(id, { skip: (page - 1) * limit, take: limit }),
+      outlineRepository.countByProjectId(id),
+    ])
+    return {
+      success: true,
+      data: outlines,
+      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    }
   })
 
   server.post('/projects/:id/outlines/extend', { schema: { params: projectIdParam } }, async (request) => {

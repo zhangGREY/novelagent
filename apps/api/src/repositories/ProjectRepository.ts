@@ -22,11 +22,17 @@ export class ProjectRepository {
     })
   }
 
-  async findMany() {
+  async findMany(options?: { skip?: number; take?: number }) {
     return prisma.novelProject.findMany({
       orderBy: { createdAt: 'desc' },
       include: { concepts: true },
+      ...(options?.skip !== undefined ? { skip: options.skip } : {}),
+      ...(options?.take !== undefined ? { take: options.take } : {}),
     })
+  }
+
+  async count() {
+    return prisma.novelProject.count()
   }
 
   async update(id: string, input: UpdateProjectInput) {

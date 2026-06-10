@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { api } from "@/lib/api"
-import type { LLMSettingsDto, LLMSettingsTestResult } from "@/lib/types"
+import type { LLMSettingsDto, LLMSettingsTestResult } from "@novel-agent/shared"
 
 export default function SettingsPage() {
   const [provider, setProvider] = useState("mock")

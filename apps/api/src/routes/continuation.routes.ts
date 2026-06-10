@@ -5,8 +5,6 @@ import { storyEventRepository } from '../repositories/StoryEventRepository'
 import { characterStateRepository } from '../repositories/CharacterStateRepository'
 import { foreshadowingRepository } from '../repositories/ForeshadowingRepository'
 import { AppError, ErrorCode } from '../utils/errors'
-import { prisma } from '../lib/prisma'
-import { memoryPipelineService } from '../services/MemoryPipelineService'
 import { projectIdParam, chapterNoParam, parseIntParam } from '../utils/routeSchemas'
 
 export async function continuationRoutes(server: FastifyInstance) {
@@ -32,30 +30,8 @@ export async function continuationRoutes(server: FastifyInstance) {
  server.post('/projects/:id/chapters/:chapterNo/post-process', { schema: { params: chapterNoParam } }, async (request) => {
    const { id, chapterNo } = request.params as { id: string; chapterNo: string }
    const no = parseIntParam(chapterNo, 'chapterNo')
-   const chapter = await prisma.novelChapter.findUnique({
-     where: { projectId_chapterNo: { projectId: id, chapterNo: no } },
-   })
-   if (!chapter || (chapter as any).status !== 'FINAL') {
-     throw new AppError(ErrorCode.CHAPTER_NOT_ACCEPTED, 'Chapter not accepted yet', 400)
-   }
-   const project = await prisma.novelProject.findUnique({ where: { id } })
-   if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
-   await prisma.novelProject.update({ where: { id }, data: { status: 'CHAPTER_POST_PROCESSING', currentStage: 'CHAPTER_POST_PROCESSING' } })
-   try {
-     const pipelineResult = await memoryPipelineService.runAfterChapterAccepted({ projectId: id, chapterNo: no })
-     if (pipelineResult.errors.length > 0) {
-       throw new AppError(
-         ErrorCode.MEMORY_PIPELINE_FAILED,
-         'Memory pipeline failed: ' + pipelineResult.errors.join('; '),
-         500,
-       )
-     }
-     await prisma.novelProject.update({ where: { id }, data: { status: 'READY_FOR_NEXT_CHAPTER', currentStage: 'READY_FOR_NEXT_CHAPTER', lastAcceptedChapterNo: no } })
-     return { success: true, data: { pipelineResult } }
-   } catch (e) {
-     await prisma.novelProject.update({ where: { id }, data: { status: 'CHAPTER_POST_PROCESSING_FAILED', currentStage: 'CHAPTER_POST_PROCESSING_FAILED' } })
-     throw e
-   }
+   const result = await orchestrator.postProcessAcceptedChapter(id, no)
+   return { success: true, data: result }
  })
 
   server.get('/projects/:id/summaries', { schema: { params: projectIdParam } }, async (request) => {

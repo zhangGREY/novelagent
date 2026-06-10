@@ -3,6 +3,7 @@ import { settingGenerator } from './SettingGenerator'
 import { characterGenerator } from './CharacterGenerator'
 import { outlineGenerator } from './OutlineGenerator'
 import { chapterGenerator } from './ChapterGenerator'
+import { continuationChapterGenerator } from './ContinuationChapterGenerator'
 import { reviewGenerator } from './ReviewGenerator'
 import { polishGenerator } from './PolishGenerator'
 import { chapterSummaryGenerator } from './ChapterSummaryGenerator'
@@ -11,16 +12,10 @@ import { characterStateUpdater } from './CharacterStateUpdater'
 import { foreshadowingTracker } from './ForeshadowingTracker'
 import { projectRepository } from '../repositories/ProjectRepository'
 import { chapterRepository } from '../repositories/ChapterRepository'
-import { conceptRepository } from '../repositories/ConceptRepository'
 import { outlineRepository } from '../repositories/OutlineRepository'
 import { ProjectStateGuard } from './ProjectStateGuard'
 import { AppError, ErrorCode } from '../utils/errors'
 import { logger } from '../utils/logger'
-import { contextBuilder } from './ContextBuilder'
-import { promptService } from './PromptService'
-import { llmClient } from './LLMClient'
-import { parseAndFixJson } from '../utils/jsonParser'
-import { aiLogRepository } from '../repositories/AiGenerationLogRepository'
 import { memoryPipelineService } from './MemoryPipelineService'
 import { chapterVersionService } from './ChapterVersionService'
 import { experienceEvaluationService, tensionCurveService } from './V25KnowledgeServices'
@@ -154,6 +149,21 @@ export class NovelOrchestrator {
    return { pipelineResult }
  }
 
+ /**
+  * Public entry point for post-processing an accepted chapter.
+  * Validates project and chapter state, then delegates to the private pipeline method.
+  * Used by routes that need to trigger post-processing without going through acceptChapter.
+  */
+ async postProcessAcceptedChapter(projectId: string, chapterNo: number) {
+   const project = await projectRepository.findById(projectId)
+   if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
+   const chapter = await chapterRepository.findByProjectAndNo(projectId, chapterNo)
+   if (!chapter || (chapter as any).status !== 'FINAL') {
+     throw new AppError(ErrorCode.CHAPTER_NOT_ACCEPTED, 'Chapter not accepted yet', 400)
+   }
+   return this.runAcceptedChapterPostProcess(projectId, chapterNo)
+ }
+
  async acceptChapter(projectId: string, chapterNo: number) {
    projectLock.acquire(projectId, '采纳章节')
    try {
@@ -231,80 +241,7 @@ export class NovelOrchestrator {
     if (!outline) throw new AppError(ErrorCode.OUTLINE_NOT_FOUND, 'No outline for chapter ' + nextChapterNo, 404)
     await projectRepository.updateStatus(projectId, 'CHAPTER_GENERATING', 'CHAPTER_GENERATING')
     try {
-      let ctx: any
-      let promptTemplate = 'continuation_chapter'
-      try {
-        ctx = await contextBuilder.buildChapterContextV25({ projectId, chapterNo: nextChapterNo })
-        promptTemplate = 'continuation_chapter_v2'
-        logger.info('Using ContextBuilder V2.5 for chapter ' + nextChapterNo)
-      } catch (e) {
-        logger.warn('ContextBuilder V2.5 failed, trying V2: ' + String(e))
-        try {
-          ctx = await contextBuilder.buildChapterContextV2({ projectId, chapterNo: nextChapterNo })
-          promptTemplate = 'continuation_chapter_v2'
-          logger.info('Using ContextBuilder V2 for chapter ' + nextChapterNo)
-        } catch (e2) {
-          logger.warn('ContextBuilder V2 failed, falling back to V1.5: ' + String(e2))
-          ctx = await contextBuilder.buildContinuationChapterContext(projectId, nextChapterNo)
-        }
-      }
-      const isV2 = promptTemplate === 'continuation_chapter_v2'
-      const promptVars: any = isV2 ? {
-        projectInfo: ctx.projectInfo || (ctx.project?.genre + '/' + ctx.project?.style),
-        selectedConcept: JSON.stringify(ctx.selectedConcept),
-        temporalState: JSON.stringify(ctx.temporalState),
-        latestSnapshotSection: ctx.latestSnapshot ? '銆愭渶杩戝揩鐓с€慭n' + JSON.stringify(ctx.latestSnapshot) : '',
-        recentChapterSummaries: JSON.stringify(ctx.recentChapterSummaries || ctx.recentSummaries),
-        importantEvents: JSON.stringify(ctx.importantEvents),
-        relatedEventsSection: (ctx.relatedEvents && ctx.relatedEvents.length > 0) ? '銆愬叧鑱斾簨浠躲€慭n' + JSON.stringify(ctx.relatedEvents) : '',
-        characterStates: JSON.stringify(ctx.characterStates || ctx.latestCharacterStates),
-        activeForeshadowing: JSON.stringify(ctx.activeForeshadowing || ctx.openForeshadowing),
-        currentOutline: JSON.stringify(ctx.currentOutline),
-        constraints: (ctx.constraints || []).map((c: any) => c.content).join('\n') || '',
-        chapterNo: String(nextChapterNo),
-        knowledgeContext: JSON.stringify({
-          knowledgeEntries: ctx.knowledgeEntries || [],
-          genreRules: ctx.genreRules || [],
-          writingTemplates: ctx.writingTemplates || [],
-          styleCorpus: ctx.styleCorpus || [],
-          experienceRules: ctx.experienceRules || [],
-          tensionAnalysis: ctx.tensionAnalysis,
-          retrievalMeta: ctx.retrievalMeta,
-        }),
-      } : {
-        project: ctx.project.genre + '/' + ctx.project.style,
-        selectedConcept: JSON.stringify(ctx.selectedConcept),
-        worldSetting: JSON.stringify(ctx.worldSetting)?.substring(0, 500),
-        coreCharacters: JSON.stringify(ctx.coreCharacters)?.substring(0, 500),
-        latestCharacterStates: JSON.stringify(ctx.latestCharacterStates)?.substring(0, 500),
-        recentSummaries: JSON.stringify(ctx.recentSummaries)?.substring(0, 500),
-        importantEvents: JSON.stringify(ctx.importantEvents)?.substring(0, 500),
-        openForeshadowing: JSON.stringify(ctx.openForeshadowing)?.substring(0, 500),
-        previousChapterEnding: ctx.previousChapterEnding || '',
-        currentOutline: JSON.stringify(ctx.currentOutline),
-        constraints: ctx.constraints.map((c: any) => c.content).join('\n') || '',
-        chapterNo: String(nextChapterNo),
-      }
-      const prompt = promptService.render(promptTemplate, promptVars)
-      const result = await llmClient.generate({ stage: isV2 ? 'continuation_chapter_v2' : 'continuation_chapter', prompt })
-      const parsed = parseAndFixJson(result.rawText)
-      if (!parsed.success) {
-        await aiLogRepository.create({ projectId, stage: isV2 ? 'continuation_chapter_v2' : 'continuation_chapter', prompt, rawResponse: result.rawText, success: false, errorMessage: 'JSON parse failed', modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
-        await this.preserveRecoverableStatus(projectId)
-        throw new AppError(ErrorCode.LLM_JSON_PARSE_FAILED, 'Continuation chapter output parse failed')
-      }
-      const data = parsed.parsed as any
-      const chapter = await chapterRepository.create({ projectId, chapterNo: nextChapterNo, title: data.title || ('Chapter ' + nextChapterNo), content: data.content || '', wordCount: data.wordCount || 0, rawResponse: result.rawText, status: 'CHAPTER_GENERATED' })
-      await chapterVersionService.createVersion({
-        projectId,
-        chapterId: chapter.id,
-        chapterNo: nextChapterNo,
-        versionType: 'GENERATED',
-        title: chapter.title,
-        content: chapter.content,
-        changeReason: 'Continuation chapter generated',
-      })
-      await aiLogRepository.create({ projectId, stage: isV2 && ctx.contextMeta?.builderVersion === '2.5' ? 'continuation_chapter_v25' : isV2 ? 'continuation_chapter_v2' : 'continuation_chapter', prompt, rawResponse: result.rawText, parsedResult: JSON.stringify(data), success: true, modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
+      await continuationChapterGenerator.generate(projectId, nextChapterNo, outline)
       await projectRepository.updateStatus(projectId, 'CHAPTER_GENERATED', 'CHAPTER_GENERATED')
       await projectRepository.update(projectId, { lastGeneratedChapterNo: nextChapterNo })
       if (options.autoReviewAndPolish) {

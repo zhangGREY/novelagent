@@ -478,6 +478,255 @@ export interface ChapterCompositionDto {
   createdAt: string
 }
 
+export interface ConceptDto {
+  id: string
+  projectId?: string
+  title: string
+  logline: string
+  summary: string
+  sellingPoint: string
+  protagonistName?: string
+  coreHook?: string
+  goldenFinger?: string
+  worldHighlight?: string
+  mainConflict?: string
+  rhythm?: string
+  recommendedReason?: string
+  isSelected?: boolean
+  createdAt?: string
+}
+
+export interface ChapterSummaryDto {
+  id: string
+  projectId: string
+  chapterNo: number
+  title?: string
+  summary: string
+  keyEvents?: string
+  characterChanges?: string
+  newClues?: string
+  foreshadowing?: string
+  nextChapterHint?: string
+  createdAt: string
+}
+
+export interface StoryEventDto {
+  id: string
+  projectId: string
+  chapterNo: number
+  eventType: string
+  title: string
+  description: string
+  involvedCharacters: string[]
+  location?: string
+  cause?: string
+  consequence?: string
+  importance: number
+  createdAt: string
+}
+
+export interface CharacterStateDto {
+  id: string
+  projectId: string
+  chapterNo: number
+  characterName: string
+  location?: string
+  powerLevel?: string
+  physicalStatus?: string
+  emotionalState?: string
+  currentGoal?: string
+  relationshipState?: Record<string, string>
+  knownSecrets?: string[]
+  injuriesOrLimits?: string[]
+  recentActions?: string[]
+  createdAt: string
+}
+
+export interface ForeshadowingItemDto {
+  id: string
+  projectId: string
+  createdChapterNo: number
+  resolvedChapterNo?: number
+  content: string
+  purpose?: string
+  relatedCharacters?: string[]
+  expectedResolveChapterNo?: number
+  importance: number
+  status: 'OPEN' | 'RESOLVED' | 'ABANDONED'
+  createdAt: string
+}
+
+/** Helper interfaces for TemporalState typed fields */
+export interface ConflictItem {
+  title: string
+  status?: string
+  detail?: string
+  chapterNo?: number
+  source?: 'temporal' | 'event_log' | 'outline'
+  eventType?: string
+}
+
+export interface ForeshadowingRef {
+  id: string
+  content: string
+  status: string
+  createdChapterNo: number
+  expectedResolveChapterNo?: number
+}
+
+export interface CharacterRef {
+  name: string
+  location?: string
+  powerLevel?: string
+  emotionalState?: string
+  currentGoal?: string
+}
+
+export interface LocationRef {
+  name: string
+  description?: string
+}
+
+export interface WorldStateRef {
+  era?: string
+  atmosphere?: string
+  keyChanges?: string[]
+}
+
+export interface PowerSystemRef {
+  name?: string
+  currentLevel?: string
+  recentChanges?: string[]
+}
+
+export interface RelationshipRef {
+  characters: string[]
+  type: string
+  status?: string
+}
+
+export interface TemporalStateDto {
+  id: string
+  projectId: string
+  currentChapterNo: number
+  currentVolumeNo?: number
+  globalStorySummary: string
+  currentVolumeSummary?: string
+  currentArcSummary?: string
+  activeConflicts: ConflictItem[]
+  activeForeshadowing: ForeshadowingRef[]
+  activeCharacters: CharacterRef[]
+  currentLocations: LocationRef[]
+  worldState: WorldStateRef
+  powerSystemState?: PowerSystemRef
+  relationshipState: RelationshipRef[]
+  lastEventId?: string
+  lastSnapshotId?: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface EventLogEntryDto {
+  id: string
+  projectId: string
+  chapterNo: number
+  sceneNo?: number
+  eventType: string
+  title: string
+  detail: string
+  participants: string[]
+  relatedCharacters: string[]
+  relatedLocations: string[]
+  relatedFactions: string[]
+  relatedForeshadowing: string[]
+  cause?: string
+  consequence?: string
+  impactScope?: string
+  importance: number
+  source: string
+  sourceId?: string
+  createdAt: string
+}
+
+export interface StateSnapshotEntryDto {
+  id: string
+  projectId: string
+  snapshotType: string
+  chapterNo: number
+  volumeNo?: number
+  title: string
+  summary: string
+  stateData: Record<string, unknown>
+  includedEvents: string[]
+  includedChapters: number[]
+  createdBy: string
+  createdAt: string
+}
+
+export interface ChapterVersionEntryDto {
+  id: string
+  projectId: string
+  chapterId: string
+  chapterNo: number
+  versionNo: number
+  versionType: string
+  title?: string
+  content: string
+  changeReason?: string
+  source: string
+  createdAt: string
+}
+
+export interface MemoryPipelineResultDto {
+  chapterVersionCreated: boolean
+  chapterSummaryId?: string
+  eventLogCount: number
+  characterStateCount: number
+  foreshadowingCount: number
+  temporalStateUpdated: boolean
+  snapshotCreated: boolean
+  snapshotId?: string
+  liveStateCacheUpdated: boolean
+  errors: string[]
+}
+
+export interface SceneRepairDto {
+  id: string
+  projectId: string
+  chapterNo: number
+  scenePlanId: string
+  sceneDraftId: string
+  repairRound: number
+  beforeContent: string
+  afterContent: string
+  repairReason?: string
+  repairResult?: string
+  createdAt: string
+}
+
+export interface SceneStatePatchDto {
+  id: string
+  projectId: string
+  chapterNo: number
+  sceneNo: number
+  sceneDraftId: string
+  characterChanges?: string
+  locationChanges?: string
+  conflictChanges?: string
+  foreshadowingChanges?: string
+  eventCandidates?: string
+  appliedToLiveState: boolean
+  createdAt: string
+}
+
+export interface SceneDetailDto {
+  plan: ScenePlanDto | null
+  draft: SceneDraftDto | null
+  validations: SceneValidationDto[]
+  repairs: SceneRepairDto[]
+  patches: SceneStatePatchDto[]
+}
+
 export interface ReactiveGenerationResultDto {
   loopRunId: string
   projectId: string

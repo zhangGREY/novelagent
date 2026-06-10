@@ -1,10 +1,10 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
 import type { ReactNode } from "react"
 import { useParams, useRouter } from "next/navigation"
-import { api, apiFetch } from "@/lib/api"
-import type { ChapterComposition, ChapterVersionEntry, ExperienceEvaluation, MemoryPipelineResult, SceneDetail, SceneDraft, SceneLoopRun, ScenePlan } from "@/lib/types"
+import { useChapterDetail } from "./useChapterDetail"
+import { api } from "@/lib/api"
+import type { ChapterDto } from "@/lib/api-types"
 
 const STATUS_BADGE: Record<string, { label: string; color: string }> = {
   DRAFT: { label: "草稿", color: "bg-slate-600/30 text-slate-300 border-slate-500/30" },
@@ -40,7 +40,7 @@ const VERSION_LABELS: Record<string, string> = {
   RESTORED: "已恢复",
 }
 
-function parseJson(raw: any) {
+function parseJson(raw: unknown) {
   if (!raw) return null
   try {
     return typeof raw === "string" ? JSON.parse(raw) : raw
@@ -49,15 +49,15 @@ function parseJson(raw: any) {
   }
 }
 
-function listFrom(value: any): string[] {
+function listFrom(value: unknown): string[] {
   const parsed = parseJson(value)
   if (Array.isArray(parsed)) return parsed.map(String)
-  if (Array.isArray(value)) return value.map(String)
+  if (Array.isArray(value)) return (value as unknown[]).map(String)
   if (typeof value === "string") return value.split("\n").map((item) => item.trim()).filter(Boolean)
   return []
 }
 
-function textOf(value: any, fallback = "暂无内容") {
+function textOf(value: unknown, fallback = "暂无内容") {
   return typeof value === "string" && value.trim() ? value : fallback
 }
 
@@ -65,251 +65,19 @@ export default function ChapterPage() {
   const { id, chapterNo } = useParams<{ id: string; chapterNo: string }>()
   const router = useRouter()
   const no = parseInt(chapterNo, 10)
-  const [chapter, setChapter] = useState<any>(null)
-  const [project, setProject] = useState<any>(null)
-  const [allChapters, setAllChapters] = useState<any[]>([])
-  const [versions, setVersions] = useState<ChapterVersionEntry[]>([])
-  const [experienceEvaluation, setExperienceEvaluation] = useState<ExperienceEvaluation | null>(null)
-  const [scenePlans, setScenePlans] = useState<ScenePlan[]>([])
-  const [sceneDrafts, setSceneDrafts] = useState<SceneDraft[]>([])
-  const [sceneLoopRuns, setSceneLoopRuns] = useState<SceneLoopRun[]>([])
-  const [sceneComposition, setSceneComposition] = useState<ChapterComposition | null>(null)
-  const [sceneDetails, setSceneDetails] = useState<Record<number, SceneDetail>>({})
-  const [expandedSceneNo, setExpandedSceneNo] = useState<number | null>(null)
-  const [reviewData, setReviewData] = useState<any>(null)
-  const [polishedReviewData, setPolishedReviewData] = useState<any>(null)
-  const [polishData, setPolishData] = useState<any>(null)
-  const [pipelineResult, setPipelineResult] = useState<MemoryPipelineResult | null>(null)
-  const [restoreConfirm, setRestoreConfirm] = useState<string | null>(null)
-  const [showVersions, setShowVersions] = useState(false)
-  const [viewMode, setViewMode] = useState<"single" | "compare">("single")
-  const [batchProgress, setBatchProgress] = useState<{ target: number; completed: number; message: string } | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [generating, setGenerating] = useState("")
-  const [error, setError] = useState("")
-
-  const load = useCallback(async () => {
-    setLoading(true)
-    setError("")
-    try {
-      const [chapterData, logsData, projectData, reviewState] = await Promise.all([
-        apiFetch<any>("/projects/" + id + "/chapters/" + no),
-        apiFetch<any[]>("/projects/" + id + "/logs"),
-        apiFetch<any>("/projects/" + id),
-        api.getChapterReviewState(id, no).catch(() => null),
-      ])
-      setChapter(chapterData)
-      setProject(projectData)
-      setAllChapters(projectData?.chapters || [])
-      try { setVersions(await api.getChapterVersions(id, no)) } catch { setVersions([]) }
-      try { setExperienceEvaluation(await api.getChapterExperienceEvaluation(id, no)) } catch { setExperienceEvaluation(null) }
-      try {
-        const [plans, drafts, runs, composition] = await Promise.all([
-          api.getScenePlans(id, no),
-          api.getSceneDrafts(id, no),
-          api.getSceneLoopRuns(id, no),
-          api.getSceneComposition(id, no),
-        ])
-        setScenePlans(plans)
-        setSceneDrafts(drafts)
-        setSceneLoopRuns(runs)
-        setSceneComposition(composition)
-      } catch {
-        setScenePlans([])
-        setSceneDrafts([])
-        setSceneLoopRuns([])
-        setSceneComposition(null)
-      }
-
-      const logs = logsData || []
-      const polishLogs = logs.filter((log) => ["polish", "polish_v25"].includes(log.stage) && log.parsedResult)
-      const currentPolish = polishLogs.map((log) => parseJson(log.parsedResult)).find((data) => !data?.chapterNo || Number(data.chapterNo) === no)
-      setReviewData(reviewState?.originalReview || null)
-      setPolishedReviewData(reviewState?.polishedReview || null)
-      setPolishData(currentPolish || null)
-    } catch (e: any) {
-      setError(e.message || "加载章节失败")
-    } finally {
-      setLoading(false)
-    }
-  }, [id, no])
-
-  useEffect(() => { load() }, [load])
-
-  const handleAction = async (action: string) => {
-    const currentProjectStatus = project?.status || chapter?.status || ""
-    if (action === "review" && currentProjectStatus === "FAILED" && chapter?.status === "CHAPTER_GENERATED") {
-      setGenerating("recover-review")
-      setError("")
-      try {
-        await api.recoverWorkflowState(id)
-        await apiFetch<any>("/projects/" + id + "/chapters/" + no + "/review", { method: "POST" })
-        await load()
-      } catch (e: any) {
-        setError(e.message || "恢复并自检失败")
-      } finally {
-        setGenerating("")
-      }
-      return
-    }
-    if (action === "review" && currentProjectStatus !== "CHAPTER_GENERATED") {
-      setError(currentProjectStatus === "CHAPTER_REVIEWED" ? "本章已经完成自检，请继续润色优化。" : "当前状态不能自检，请回到工作台查看推荐下一步。")
-      await load()
-      return
-    }
-    if (action === "polish" && !["CHAPTER_REVIEWED", "CHAPTER_POLISHED"].includes(currentProjectStatus)) {
-      setError(currentProjectStatus === "CHAPTER_POLISHED" ? "本章已经完成润色，请继续接受优化版。" : "当前状态不能润色，请先完成自检。")
-      await load()
-      return
-    }
-    if (action === "accept" && currentProjectStatus !== "CHAPTER_POLISHED") {
-      setError(currentProjectStatus === "READY_FOR_NEXT_CHAPTER" ? "本章已经接受完成，可以生成下一章。" : "当前状态不能接受，请先完成润色。")
-      await load()
-      return
-    }
-    setGenerating(action)
-    setError("")
-    try {
-      const result = await apiFetch<any>("/projects/" + id + "/chapters/" + no + "/" + action, { method: "POST" })
-      if (action === "accept" && result?.pipelineResult) setPipelineResult(result.pipelineResult)
-      await load()
-    } catch (e: any) {
-      setError(e.message || "操作失败")
-    } finally {
-      setGenerating("")
-    }
-  }
-
-  const handleReviewPolished = async () => {
-    setGenerating("review-polished")
-    setError("")
-    try {
-      const result = await api.reviewPolishedChapter(id, no)
-      setPolishedReviewData(result?.review || null)
-      await load()
-    } catch (e: any) {
-      setError(e.message || "优化版复检失败")
-    } finally {
-      setGenerating("")
-    }
-  }
-
-  const handleRetryPostProcess = async () => {
-    setGenerating("post-process")
-    setError("")
-    try {
-      const result = await api.retryPostProcess(id, no)
-      if (result?.pipelineResult) setPipelineResult(result.pipelineResult)
-      await load()
-    } catch (e: any) {
-      setError(e.message || "后处理失败")
-    } finally {
-      setGenerating("")
-    }
-  }
-
-  const handleGenerateNext = async () => {
-    setGenerating("next")
-    setError("")
-    try {
-      const data = await api.generateNextChapter(id)
-      router.push("/projects/" + id + "/chapters/" + data.chapterNo)
-    } catch (e: any) {
-      setError(e.message || "生成下一章失败")
-    } finally {
-      setGenerating("")
-    }
-  }
-
-  const handleBatchGenerate = async (count: number) => {
-    if (!confirm("批量生成 " + count + " 章会自动自检、润色并接受每章。是否继续？")) return
-    setGenerating("batch-" + count)
-    setError("")
-    setBatchProgress({ target: count, completed: 0, message: "服务端正在按顺序生成、自检、润色并接受章节。" })
-    try {
-      const generated = await api.batchGenerateChapters(id, count as 1 | 3 | 5)
-      setBatchProgress({ target: count, completed: generated.length, message: "批量生成完成，已接受 " + generated.length + " 章。" })
-      if (generated.length > 0) router.push("/projects/" + id + "/chapters/" + generated[generated.length - 1].chapterNo)
-    } catch (e: any) {
-      setError(e.message || "批量生成失败")
-    } finally {
-      setGenerating("")
-    }
-  }
-
-  const handleExperienceEvaluate = async () => {
-    setGenerating("experience")
-    setError("")
-    try {
-      setExperienceEvaluation(await api.evaluateChapterExperience(id, no))
-    } catch (e: any) {
-      setError(e.message || "经验评分失败")
-    } finally {
-      setGenerating("")
-    }
-  }
-
-  const handleSceneLoop = async () => {
-    setGenerating("scene-loop")
-    setError("")
-    try {
-      await api.generateSceneLoop(id, no, { forceReplan: scenePlans.length === 0, autoCompose: true })
-      await load()
-    } catch (e: any) {
-      setError(e.message || "场景级生成失败")
-    } finally {
-      setGenerating("")
-    }
-  }
-
-  const handlePlanScenes = async () => {
-    setGenerating("scene-plan")
-    setError("")
-    try {
-      setScenePlans(await api.planScenes(id, no, true))
-      await load()
-    } catch (e: any) {
-      setError(e.message || "场景规划失败")
-    } finally {
-      setGenerating("")
-    }
-  }
-
-  const loadSceneDetail = async (sceneNo: number) => {
-    const detail = await api.getSceneDetail(id, no, sceneNo) as SceneDetail
-    setSceneDetails((prev) => ({ ...prev, [sceneNo]: detail }))
-    setExpandedSceneNo(sceneNo)
-    return detail
-  }
-
-  const handleSceneAction = async (sceneNo: number, action: "generate" | "validate" | "repair") => {
-    setGenerating("scene-" + action + "-" + sceneNo)
-    setError("")
-    try {
-      if (action === "generate") await api.generateScene(id, no, sceneNo)
-      if (action === "validate") await api.validateScene(id, no, sceneNo)
-      if (action === "repair") await api.repairScene(id, no, sceneNo)
-      await load()
-      await loadSceneDetail(sceneNo)
-    } catch (e: any) {
-      setError(e.message || "场景操作失败")
-    } finally {
-      setGenerating("")
-    }
-  }
-
-  const handleComposeScenes = async () => {
-    setGenerating("scene-compose")
-    setError("")
-    try {
-      setSceneComposition(await api.composeScenes(id, no))
-      await load()
-    } catch (e: any) {
-      setError(e.message || "章节合成失败")
-    } finally {
-      setGenerating("")
-    }
-  }
+  const {
+    chapter, project, allChapters, versions, experienceEvaluation,
+    scenePlans, sceneDrafts, sceneLoopRuns, sceneComposition,
+    sceneDetails, expandedSceneNo, reviewData, polishedReviewData,
+    polishData, pipelineResult, restoreConfirm, showVersions,
+    viewMode, batchProgress, loading, generating, error,
+    setRestoreConfirm, setShowVersions, setViewMode, setExpandedSceneNo,
+    setPipelineResult,
+    handleAction, handleReviewPolished, handleRetryPostProcess,
+    handleGenerateNext, handleBatchGenerate, handleExperienceEvaluate,
+    handleSceneLoop, handlePlanScenes, loadSceneDetail,
+    handleSceneAction, handleComposeScenes, handleRestoreVersion,
+  } = useChapterDetail(id, no)
 
   if (loading) return <div className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-400">加载章节中...</div>
 
@@ -360,7 +128,7 @@ export default function ChapterPage() {
             </button>
             <select value={no} onChange={(e) => router.push("/projects/" + id + "/chapters/" + e.target.value)}
               className="rounded-lg border border-slate-600 bg-slate-700 px-3 py-2 text-sm text-slate-200">
-              {allChapters.map((item: any) => <option key={item.chapterNo} value={item.chapterNo}>第 {item.chapterNo} 章</option>)}
+              {allChapters.map((item: ChapterDto) => <option key={item.chapterNo} value={item.chapterNo}>第 {item.chapterNo} 章</option>)}
             </select>
             <button onClick={() => no < allChapters.length && router.push("/projects/" + id + "/chapters/" + (no + 1))} disabled={no >= allChapters.length}
               className={"rounded-lg px-4 py-2 text-sm transition " + (no < allChapters.length ? "bg-slate-700 text-slate-200 hover:bg-slate-600" : "cursor-not-allowed bg-slate-800 text-slate-600")}>
@@ -372,12 +140,12 @@ export default function ChapterPage() {
         {project?.status === "READY_FOR_NEXT_CHAPTER" && (
           <section className="space-y-3 rounded-lg border border-indigo-700/30 bg-slate-800/50 p-4">
             <h2 className="text-sm font-medium text-indigo-300">继续创作</h2>
-            <button onClick={handleGenerateNext} disabled={!!generating} className="w-full rounded-lg bg-indigo-600 py-2.5 text-sm font-medium transition hover:bg-indigo-500 disabled:bg-slate-600">
+            <button onClick={async () => { const nextNo = await handleGenerateNext(); if (nextNo) router.push("/projects/" + id + "/chapters/" + nextNo) }} disabled={!!generating} className="w-full rounded-lg bg-indigo-600 py-2.5 text-sm font-medium transition hover:bg-indigo-500 disabled:bg-slate-600">
               {generating === "next" ? "生成下一章中..." : "生成下一章"}
             </button>
             <div className="grid grid-cols-3 gap-2">
               {[1, 3, 5].map((count) => (
-                <button key={count} onClick={() => handleBatchGenerate(count)} disabled={!!generating} className="rounded-lg bg-purple-600 py-2 text-sm font-medium transition hover:bg-purple-500 disabled:bg-slate-600">
+                <button key={count} onClick={async () => { const lastNo = await handleBatchGenerate(count); if (lastNo) router.push("/projects/" + id + "/chapters/" + lastNo) }} disabled={!!generating} className="rounded-lg bg-purple-600 py-2 text-sm font-medium transition hover:bg-purple-500 disabled:bg-slate-600">
                   {generating === "batch-" + count ? "生成中..." : "连续 " + count + " 章"}
                 </button>
               ))}
@@ -450,14 +218,15 @@ export default function ChapterPage() {
             <h2 className="text-lg font-semibold text-amber-300">自检结果{reviewData.overallScore ? " " + reviewData.overallScore + "/100" : ""}</h2>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {REVIEW_DIMENSIONS.map((dim) => {
-                const value = reviewData.checks?.[dim.key] || reviewData[dim.key]
-                const score = typeof value === "object" ? value.score : value
+                const rawValue = reviewData.checks?.[dim.key] ?? (reviewData as Record<string, unknown>)[dim.key]
+                const value = typeof rawValue === "object" && rawValue !== null ? rawValue as Record<string, unknown> : null
+                const score = value ? value.score : rawValue
                 return (
                   <div key={dim.key} className="rounded-lg bg-slate-700/50 p-3">
                     <div className="mb-1 text-xs text-slate-400">{dim.label}</div>
-                    <div className="text-lg font-semibold text-amber-300">{score || "-"}</div>
-                    {typeof value === "object" && value.problem && <div className="mt-1 text-xs text-slate-500">{value.problem}</div>}
-                    {typeof value === "object" && value.suggestion && <div className="mt-1 text-xs text-emerald-300">{value.suggestion}</div>}
+                    <div className="text-lg font-semibold text-amber-300">{String(score ?? "-")}</div>
+                    {value && value.problem != null && <div className="mt-1 text-xs text-slate-500">{String(value.problem)}</div>}
+                    {value && value.suggestion != null && <div className="mt-1 text-xs text-emerald-300">{String(value.suggestion)}</div>}
                   </div>
                 )
               })}
@@ -525,7 +294,7 @@ export default function ChapterPage() {
           )}
 
           {scenePlans.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-slate-700 py-4 text-center text-sm text-slate-500">暂无场景计划。点击“场景级生成”会自动规划并生成本章。</div>
+            <div className="rounded-lg border border-dashed border-slate-700 py-4 text-center text-sm text-slate-500">暂无场景计划。点击"场景级生成"会自动规划并生成本章。</div>
           ) : (
             <div className="space-y-3">
               {scenePlans.map((plan) => {
@@ -622,13 +391,13 @@ export default function ChapterPage() {
 
         {viewMode === "single" ? (
           <div className="space-y-4">
-            <ContentBlock title="正文" content={chapter.content} />
+            <ContentBlock title="正文" content={chapter.content || ""} />
             {chapter.polishedContent && <ContentBlock title="优化版" content={chapter.polishedContent} tone="emerald" />}
             {improvements.length > 0 && <ListBlock title="润色改进点" color="text-emerald-300" items={improvements} />}
           </div>
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
-            <ContentBlock title="原文" content={chapter.content} compact />
+            <ContentBlock title="原文" content={chapter.content || ""} compact />
             <ContentBlock title="优化版" content={chapter.polishedContent || "暂无优化版"} tone="emerald" compact />
           </div>
         )}
@@ -673,7 +442,7 @@ export default function ChapterPage() {
               <h2 className="mb-3 text-lg font-semibold">确认恢复版本</h2>
               <p className="mb-4 text-sm text-slate-400">恢复会更新章节正文，并写入一条 RESTORED 版本记录。</p>
               <div className="flex gap-3">
-                <button onClick={async () => { try { await api.restoreChapterVersion(id, no, restoreConfirm); setRestoreConfirm(null); await load() } catch (e: any) { setError(e.message) } }} className="flex-1 rounded-lg bg-amber-600 py-2 text-sm font-medium transition hover:bg-amber-500">确认恢复</button>
+                <button onClick={() => handleRestoreVersion(restoreConfirm)} className="flex-1 rounded-lg bg-amber-600 py-2 text-sm font-medium transition hover:bg-amber-500">确认恢复</button>
                 <button onClick={() => setRestoreConfirm(null)} className="flex-1 rounded-lg bg-slate-700 py-2 text-sm font-medium transition hover:bg-slate-600">取消</button>
               </div>
             </div>
@@ -757,6 +526,6 @@ function SceneDetailBlock({ title, empty, children }: { title: string; empty: st
   )
 }
 
-function JsonPreview({ value }: { value: any }) {
+function JsonPreview({ value }: { value: unknown }) {
   return <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded bg-slate-950/50 p-2 text-xs text-slate-400">{JSON.stringify(value, null, 2)}</pre>
 }

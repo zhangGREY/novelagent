@@ -28,8 +28,17 @@ export class OutlineRepository {
     )
   }
 
-  async findByProjectId(projectId: string) {
-    return prisma.novelOutline.findMany({ where: { projectId }, orderBy: { chapterNo: 'asc' } })
+  async findByProjectId(projectId: string, options?: { skip?: number; take?: number }) {
+    return prisma.novelOutline.findMany({
+      where: { projectId },
+      orderBy: { chapterNo: 'asc' },
+      ...(options?.skip !== undefined ? { skip: options.skip } : {}),
+      ...(options?.take !== undefined ? { take: options.take } : {}),
+    })
+  }
+
+  async countByProjectId(projectId: string) {
+    return prisma.novelOutline.count({ where: { projectId } })
   }
 
   async findByChapterNo(projectId: string, chapterNo: number) {

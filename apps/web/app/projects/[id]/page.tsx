@@ -6,7 +6,7 @@ import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
 import { api, apiFetch } from "@/lib/api"
 import { cleanText } from "@/lib/display"
-import type { DashboardDto, DashboardRisk, NextBestAction, Project } from "@/lib/types"
+import type { DashboardDto, DashboardRiskDto as DashboardRisk, NextBestAction, ProjectDto as Project } from "@novel-agent/shared"
 import { STATUS_ACTION_LABELS as STATUS_LABEL } from "@novel-agent/shared"
 
 const ACTION_LABELS: Record<string, string> = {

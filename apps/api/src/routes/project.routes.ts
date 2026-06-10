@@ -1,10 +1,12 @@
 import { FastifyInstance } from 'fastify'
 import { projectService } from '../services/ProjectService'
+import { projectRepository } from '../repositories/ProjectRepository'
 import { CreateProjectInput, UpdateProjectInput } from '@novel-agent/shared'
 import { AppError, ErrorCode } from '../utils/errors'
 import { dashboardService } from '../services/DashboardService'
 import { riskSuggestionService } from '../services/RiskSuggestionService'
 import { projectIdParam, suggestionIdParam } from '../utils/routeSchemas'
+import { parsePagination } from '../utils/pagination'
 
 function exportFileName(title?: string | null) {
   const safeTitle = (title || 'novel')
@@ -60,9 +62,17 @@ export async function projectRoutes(server: FastifyInstance) {
     reply.status(201).send({ success: true, data: project })
   })
 
-  server.get('/projects', async () => {
-    const projects = await projectService.listProjects()
-    return { success: true, data: projects }
+  server.get('/projects', async (request) => {
+    const { page, limit } = parsePagination(request.query as Record<string, string | undefined>)
+    const [projects, total] = await Promise.all([
+      projectRepository.findMany({ skip: (page - 1) * limit, take: limit }),
+      projectRepository.count(),
+    ])
+    return {
+      success: true,
+      data: projects,
+      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    }
   })
 
   server.get('/projects/:id/dashboard', { schema: { params: projectIdParam } }, async (request) => {

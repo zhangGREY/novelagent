@@ -5,6 +5,7 @@ import { reviewRepository } from '../repositories/ReviewRepository'
 import { reviewGenerator } from '../services/ReviewGenerator'
 import { prisma } from '../lib/prisma'
 import { projectIdParam, chapterNoParam, parseIntParam } from '../utils/routeSchemas'
+import { parsePagination } from '../utils/pagination'
 
 function parseJson(value: any, fallback: any = null) {
   if (!value) return fallback
@@ -55,8 +56,16 @@ export async function chapterRoutes(server: FastifyInstance) {
 
   server.get('/projects/:id/chapters', { schema: { params: projectIdParam } }, async (request) => {
     const { id } = request.params as { id: string }
-    const chapters = await chapterRepository.findByProjectId(id)
-    return { success: true, data: chapters }
+    const { page, limit } = parsePagination(request.query as Record<string, string | undefined>)
+    const [chapters, total] = await Promise.all([
+      chapterRepository.findByProjectId(id, { skip: (page - 1) * limit, take: limit, select: true }),
+      chapterRepository.countByProjectId(id),
+    ])
+    return {
+      success: true,
+      data: chapters,
+      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    }
   })
 
   server.get('/projects/:id/chapters/:chapterNo', { schema: { params: chapterNoParam } }, async (request) => {
