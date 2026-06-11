@@ -1,4 +1,4 @@
-import { prisma } from '../lib/prisma'
+import { llmSettingsRepository } from '../repositories/LLMSettingsRepository'
 import type { LLMSettingsDto, LLMSettingsTestInput, LLMSettingsTestResult, UpdateLLMSettingsInput } from '@novel-agent/shared'
 
 export interface LLMConfig {
@@ -29,12 +29,6 @@ class LLMConfigStore {
     }
   }
 
-  private async ensureTable() {
-    await prisma.$executeRawUnsafe(
-      "CREATE TABLE IF NOT EXISTS LLMSettings (id TEXT PRIMARY KEY NOT NULL DEFAULT 'default', provider TEXT NOT NULL DEFAULT 'mock', model TEXT NOT NULL DEFAULT 'mock-model', apiKey TEXT NOT NULL DEFAULT '', baseUrl TEXT NOT NULL DEFAULT 'https://api.openai.com/v1', createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)"
-    )
-  }
-
   private applyEnv(config: LLMConfig) {
     process.env.LLM_PROVIDER = config.provider
     process.env.LLM_MODEL = config.model
@@ -46,9 +40,8 @@ class LLMConfigStore {
     if (this.loaded) return
     if (this.ensurePromise) return this.ensurePromise
     this.ensurePromise = (async () => {
-      await this.ensureTable()
-      const rows = await prisma.$queryRawUnsafe<any[]>('SELECT * FROM LLMSettings WHERE id = ?', DEFAULT_SETTINGS_ID)
-      const row = rows[0]
+      await llmSettingsRepository.ensureTable()
+      const row = await llmSettingsRepository.findById(DEFAULT_SETTINGS_ID)
       if (row) {
         this.config = {
           provider: row.provider,
@@ -57,13 +50,12 @@ class LLMConfigStore {
           baseUrl: row.baseUrl,
         }
       } else {
-        await prisma.$executeRawUnsafe(
-          'INSERT INTO LLMSettings (id, provider, model, apiKey, baseUrl, updatedAt) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)',
+        await llmSettingsRepository.upsert(
           DEFAULT_SETTINGS_ID,
           this.config.provider,
           this.config.model,
           this.config.apiKey,
-          this.config.baseUrl
+          this.config.baseUrl,
         )
       }
       this.applyEnv(this.config)
@@ -110,16 +102,13 @@ class LLMConfigStore {
   async setConfig(partial: UpdateLLMSettingsInput): Promise<LLMSettingsDto> {
     await this.ensureLoaded()
     const next = this.normalize(partial, this.config)
-    await prisma.$executeRawUnsafe(
-      'INSERT INTO LLMSettings (id, provider, model, apiKey, baseUrl, updatedAt) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET provider = excluded.provider, model = excluded.model, apiKey = excluded.apiKey, baseUrl = excluded.baseUrl, updatedAt = CURRENT_TIMESTAMP',
+    const row = await llmSettingsRepository.upsert(
       DEFAULT_SETTINGS_ID,
       next.provider,
       next.model,
       next.apiKey,
-      next.baseUrl
+      next.baseUrl,
     )
-    const rows = await prisma.$queryRawUnsafe<any[]>('SELECT * FROM LLMSettings WHERE id = ?', DEFAULT_SETTINGS_ID)
-    const row = rows[0]
     this.config = { provider: row.provider, model: row.model, apiKey: row.apiKey, baseUrl: row.baseUrl }
     this.applyEnv(this.config)
     return this.toDto(this.config, row.updatedAt ? new Date(row.updatedAt) : undefined)

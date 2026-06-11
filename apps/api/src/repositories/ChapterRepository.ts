@@ -1,4 +1,4 @@
-import { prisma } from '../lib/prisma'
+import { prisma, PrismaTransaction } from '../lib/prisma'
 
 const CHAPTER_LIST_SELECT = {
   id: true,
@@ -10,12 +10,12 @@ const CHAPTER_LIST_SELECT = {
 } as const
 
 export class ChapterRepository {
-  async create(data: any) {
-    return prisma.novelChapter.create({ data })
+  async create(data: any, tx?: PrismaTransaction) {
+    return (tx ?? prisma).novelChapter.create({ data })
   }
 
-  async findByProjectId(projectId: string, options?: { skip?: number; take?: number; select?: boolean }) {
-    return prisma.novelChapter.findMany({
+  async findByProjectId(projectId: string, options?: { skip?: number; take?: number; select?: boolean }, tx?: PrismaTransaction) {
+    return (tx ?? prisma).novelChapter.findMany({
       where: { projectId },
       orderBy: { chapterNo: 'asc' },
       ...(options?.select ? { select: CHAPTER_LIST_SELECT } : {}),
@@ -24,16 +24,23 @@ export class ChapterRepository {
     })
   }
 
-  async countByProjectId(projectId: string) {
-    return prisma.novelChapter.count({ where: { projectId } })
+  async countByProjectId(projectId: string, tx?: PrismaTransaction) {
+    return (tx ?? prisma).novelChapter.count({ where: { projectId } })
   }
 
-  async findByProjectAndNo(projectId: string, chapterNo: number) {
-    return prisma.novelChapter.findUnique({ where: { projectId_chapterNo: { projectId, chapterNo } } })
+  async findById(id: string, select?: Record<string, boolean>, tx?: PrismaTransaction) {
+    return (tx ?? prisma).novelChapter.findUnique({
+      where: { id },
+      ...(select ? { select } : {}),
+    })
   }
 
-  async update(projectId: string, chapterNo: number, data: any) {
-    return prisma.novelChapter.update({ where: { projectId_chapterNo: { projectId, chapterNo } }, data })
+  async findByProjectAndNo(projectId: string, chapterNo: number, tx?: PrismaTransaction) {
+    return (tx ?? prisma).novelChapter.findUnique({ where: { projectId_chapterNo: { projectId, chapterNo } } })
+  }
+
+  async update(projectId: string, chapterNo: number, data: any, tx?: PrismaTransaction) {
+    return (tx ?? prisma).novelChapter.update({ where: { projectId_chapterNo: { projectId, chapterNo } }, data })
   }
 }
 

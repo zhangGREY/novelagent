@@ -7,7 +7,8 @@ import { projectRepository } from '../repositories/ProjectRepository'
 import { parseAndFixJson } from '../utils/jsonParser'
 import { logger } from '../utils/logger'
 import { AppError, ErrorCode } from '../utils/errors'
-import { prisma } from '../lib/prisma'
+import { chapterSummaryRepository } from '../repositories/ChapterSummaryRepository'
+import { foreshadowingRepository } from '../repositories/ForeshadowingRepository'
 
 const DEFAULT_BATCH_SIZE = 30
 const MAX_FILL_ATTEMPTS = 4
@@ -183,16 +184,8 @@ export class OutlineGenerator {
 
   private async renderExtendPrompt(projectId: string, ctx: any, startChapterNo: number, count: number, existingOutlines: any[]) {
     const [recentSummaries, openForeshadowing] = await Promise.all([
-      prisma.chapterSummary.findMany({
-        where: { projectId },
-        orderBy: { chapterNo: 'desc' },
-        take: 8,
-      }),
-      prisma.foreshadowingItem.findMany({
-        where: { projectId, status: 'OPEN' },
-        orderBy: [{ importance: 'desc' }, { createdChapterNo: 'asc' }],
-        take: 20,
-      }),
+      chapterSummaryRepository.findByProject(projectId, { orderBy: 'desc', take: 8 }),
+      foreshadowingRepository.findOpenByProject(projectId, 20),
     ])
     return promptService.render('outline_extend', {
       project: JSON.stringify({

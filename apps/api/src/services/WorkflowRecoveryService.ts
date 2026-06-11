@@ -1,5 +1,6 @@
-import { prisma } from '../lib/prisma'
 import { projectRepository } from '../repositories/ProjectRepository'
+import { chapterSummaryRepository } from '../repositories/ChapterSummaryRepository'
+import { reviewRepository } from '../repositories/ReviewRepository'
 import { AppError, ErrorCode } from '../utils/errors'
 
 export interface WorkflowRecoveryResult {
@@ -12,23 +13,12 @@ export interface WorkflowRecoveryResult {
 
 export class WorkflowRecoveryService {
   async inferProjectStatus(projectId: string): Promise<WorkflowRecoveryResult> {
-    const project = await prisma.novelProject.findUnique({
-      where: { id: projectId },
-      include: {
-        chapters: { orderBy: { chapterNo: 'desc' }, take: 1 },
-        concepts: true,
-        worldSetting: true,
-        characters: true,
-        outlines: true,
-      },
-    })
+    const project = await projectRepository.findForRecovery(projectId)
     if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
 
     const latestChapter = project.chapters[0]
     if (latestChapter) {
-      const memoryCount = await prisma.chapterSummary.count({
-        where: { projectId, chapterNo: latestChapter.chapterNo },
-      })
+      const memoryCount = await chapterSummaryRepository.countByProjectAndChapter(projectId, latestChapter.chapterNo)
       if (latestChapter.status === 'FINAL' || latestChapter.finalContent) {
         return {
           project,
@@ -49,10 +39,7 @@ export class WorkflowRecoveryService {
           chapterNo: latestChapter.chapterNo,
         }
       }
-      const review = await prisma.chapterReview.findFirst({
-        where: { projectId, chapterId: latestChapter.id },
-        orderBy: { createdAt: 'desc' },
-      })
+      const review = await reviewRepository.findByProjectAndChapterId(projectId, latestChapter.id)
       if (review || latestChapter.status === 'CHAPTER_REVIEWED') {
         return {
           project,

@@ -14,6 +14,7 @@ import { projectRepository } from '../repositories/ProjectRepository'
 import { chapterRepository } from '../repositories/ChapterRepository'
 import { outlineRepository } from '../repositories/OutlineRepository'
 import { ProjectStateGuard } from './ProjectStateGuard'
+import { prisma } from '../lib/prisma'
 import { AppError, ErrorCode } from '../utils/errors'
 import { logger } from '../utils/logger'
 import { memoryPipelineService } from './MemoryPipelineService'
@@ -140,8 +141,10 @@ export class NovelOrchestrator {
      } catch (e) {
        logger.warn('Tension curve update failed for chapter ' + chapterNo + ': ' + String(e))
      }
-     await projectRepository.updateStatus(projectId, 'READY_FOR_NEXT_CHAPTER', 'READY_FOR_NEXT_CHAPTER')
-     await projectRepository.update(projectId, { lastAcceptedChapterNo: chapterNo })
+     await prisma.$transaction(async (tx) => {
+       await projectRepository.updateStatus(projectId, 'READY_FOR_NEXT_CHAPTER', 'READY_FOR_NEXT_CHAPTER', tx)
+       await projectRepository.update(projectId, { lastAcceptedChapterNo: chapterNo }, tx)
+     })
    } catch (e) {
      logger.error('Memory pipeline failed for chapter ' + chapterNo + ': ' + String(e))
      await projectRepository.updateStatus(projectId, 'CHAPTER_POST_PROCESSING_FAILED', 'CHAPTER_POST_PROCESSING_FAILED')
@@ -242,8 +245,10 @@ export class NovelOrchestrator {
     await projectRepository.updateStatus(projectId, 'CHAPTER_GENERATING', 'CHAPTER_GENERATING')
     try {
       await continuationChapterGenerator.generate(projectId, nextChapterNo, outline)
-      await projectRepository.updateStatus(projectId, 'CHAPTER_GENERATED', 'CHAPTER_GENERATED')
-      await projectRepository.update(projectId, { lastGeneratedChapterNo: nextChapterNo })
+      await prisma.$transaction(async (tx) => {
+        await projectRepository.updateStatus(projectId, 'CHAPTER_GENERATED', 'CHAPTER_GENERATED', tx)
+        await projectRepository.update(projectId, { lastGeneratedChapterNo: nextChapterNo }, tx)
+      })
       if (options.autoReviewAndPolish) {
         await this.reviewChapter(projectId, nextChapterNo)
         await this.polishChapter(projectId, nextChapterNo)

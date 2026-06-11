@@ -7,10 +7,28 @@ import {
   ProjectDto,
   STATUS_ACTION_LABELS,
 } from '@novel-agent/shared'
-import { prisma } from '../lib/prisma'
 import { AppError, ErrorCode } from '../utils/errors'
 import { llmConfigStore } from './LLMConfigStore'
 import { workflowRecoveryService } from './WorkflowRecoveryService'
+import { projectRepository } from '../repositories/ProjectRepository'
+import { chapterRepository } from '../repositories/ChapterRepository'
+import { reviewRepository } from '../repositories/ReviewRepository'
+import { chapterSummaryRepository } from '../repositories/ChapterSummaryRepository'
+import { storyEventRepository } from '../repositories/StoryEventRepository'
+import { characterStateRepository } from '../repositories/CharacterStateRepository'
+import { foreshadowingRepository } from '../repositories/ForeshadowingRepository'
+import { snapshotRepository } from '../repositories/SnapshotRepository'
+import { chapterVersionRepository } from '../repositories/ChapterVersionRepository'
+import { liveStateCacheRepository } from '../repositories/LiveStateCacheRepository'
+import { temporalStateRepository } from '../repositories/TemporalStateRepository'
+import { eventLogRepository } from '../repositories/EventLogRepository'
+import { experienceEvaluationRepository } from '../repositories/ExperienceEvaluationRepository'
+import { tensionCurvePointRepository } from '../repositories/TensionCurvePointRepository'
+import { scenePlanRepository } from '../repositories/ScenePlanRepository'
+import { sceneDraftRepository } from '../repositories/SceneDraftRepository'
+import { sceneLoopRunRepository } from '../repositories/SceneLoopRunRepository'
+import { chapterCompositionRepository } from '../repositories/ChapterCompositionRepository'
+import { aiLogRepository } from '../repositories/AiGenerationLogRepository'
 
 const TARGET_CHAPTER_COUNT = 500
 const OUTLINE_STAGE_SIZE = 30
@@ -381,28 +399,7 @@ function buildRisks(input: {
 
 export class DashboardService {
   async getProjectDashboard(projectId: string): Promise<DashboardDto> {
-    const project = await prisma.novelProject.findUnique({
-      where: { id: projectId },
-      include: {
-        concepts: { orderBy: { createdAt: 'asc' } },
-        worldSetting: true,
-        characters: { orderBy: { createdAt: 'asc' } },
-        outlines: { orderBy: { chapterNo: 'asc' } },
-        chapters: {
-          orderBy: { chapterNo: 'asc' },
-          select: {
-            id: true,
-            chapterNo: true,
-            title: true,
-            status: true,
-            wordCount: true,
-            finalContent: true,
-            createdAt: true,
-            updatedAt: true,
-          },
-        },
-      },
-    })
+    const project = await projectRepository.findById(projectId)
     if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
 
     const settings = await llmConfigStore.getActiveConfig()
@@ -419,10 +416,7 @@ export class DashboardService {
     const currentChapter = project.chapters.find((chapter) => chapter.chapterNo === currentChapterNo)
     // Fetch content presence for current chapter separately to avoid loading all chapter text
     const currentChapterContent = currentChapter
-      ? await prisma.novelChapter.findUnique({
-          where: { id: currentChapter.id },
-          select: { content: true, polishedContent: true },
-        })
+      ? await chapterRepository.findById(currentChapter.id, { content: true, polishedContent: true } as Record<string, boolean>)
       : null
     const nextOutline = project.outlines.find((outline) => outline.chapterNo === targetChapterNo)
     const recentOutlines = project.outlines
@@ -432,12 +426,12 @@ export class DashboardService {
       latestReview,
       latestExperience,
       latestTension,
-      summaryCount,
+      summaries,
       eventCount,
       characterStateCount,
       openForeshadowingItems,
-      resolvedForeshadowingCount,
-      abandonedForeshadowingCount,
+      resolvedForeshadowingItems,
+      abandonedForeshadowingItems,
       snapshotCount,
       latestSnapshot,
       chapterVersionCount,
@@ -452,67 +446,33 @@ export class DashboardService {
       polishedReviewLogs,
     ] = await Promise.all([
       currentChapter
-        ? prisma.chapterReview.findFirst({
-            where: { projectId, chapterId: currentChapter.id },
-            orderBy: { createdAt: 'desc' },
-          })
+        ? reviewRepository.findByProjectAndChapterId(projectId, currentChapter.id)
         : Promise.resolve(null),
-      prisma.experienceEvaluation.findFirst({
-        where: { projectId, chapterNo: currentChapterNo },
-        orderBy: { createdAt: 'desc' },
-      }),
-      prisma.tensionCurvePoint.findFirst({
-        where: { projectId },
-        orderBy: { chapterNo: 'desc' },
-      }),
-      prisma.chapterSummary.count({ where: { projectId } }),
-      prisma.storyEvent.count({ where: { projectId } }),
-      prisma.characterState.count({ where: { projectId } }),
-      prisma.foreshadowingItem.findMany({
-        where: { projectId, status: 'OPEN' },
-        orderBy: [{ importance: 'desc' }, { createdChapterNo: 'asc' }],
-        take: 20,
-      }),
-      prisma.foreshadowingItem.count({ where: { projectId, status: 'RESOLVED' } }),
-      prisma.foreshadowingItem.count({ where: { projectId, status: 'ABANDONED' } }),
-      prisma.stateSnapshot.count({ where: { projectId } }),
-      prisma.stateSnapshot.findFirst({ where: { projectId }, orderBy: { chapterNo: 'desc' } }),
-      prisma.chapterVersion.count({ where: { projectId } }),
-      prisma.liveStateCache.findUnique({ where: { projectId } }),
-      prisma.temporalState.findUnique({ where: { projectId } }),
-      prisma.eventLog.findMany({
-        where: {
-          projectId,
-          eventType: { in: ['CONFLICT', 'CONFLICT_START', 'CONFLICT_ESCALATE', 'CONFLICT_RESOLVE'] },
-        },
-        orderBy: { chapterNo: 'desc' },
-        take: 10,
-      }),
-      prisma.scenePlan.count({ where: { projectId, chapterNo: targetChapterNo } }),
-      prisma.sceneDraft.count({ where: { projectId, chapterNo: targetChapterNo } }),
-      prisma.sceneLoopRun.findFirst({
-        where: { projectId, chapterNo: targetChapterNo },
-        orderBy: { startedAt: 'desc' },
-      }),
-      prisma.chapterComposition.findFirst({
-        where: { projectId, chapterNo: targetChapterNo },
-        orderBy: { createdAt: 'desc' },
-      }),
-      prisma.aiGenerationLog.findMany({
-        where: { projectId },
-        orderBy: { createdAt: 'desc' },
-        take: 5,
-      }),
-      prisma.aiGenerationLog.findMany({
-        where: {
-          projectId,
-          stage: { in: ['review_polished', 'review_polished_v25'] },
-          success: true,
-        },
-        orderBy: { createdAt: 'desc' },
-        take: 20,
-      }),
+      experienceEvaluationRepository.findFirstByProjectAndChapter(projectId, currentChapterNo),
+      tensionCurvePointRepository.findFirstByProject(projectId),
+      chapterSummaryRepository.findByProject(projectId),
+      storyEventRepository.countByProjectId(projectId),
+      characterStateRepository.countByProjectId(projectId),
+      foreshadowingRepository.findOpenByProject(projectId, 20),
+      foreshadowingRepository.findByProject(projectId, { status: 'RESOLVED' }),
+      foreshadowingRepository.findByProject(projectId, { status: 'ABANDONED' }),
+      snapshotRepository.countByProject(projectId),
+      snapshotRepository.findLatestByProject(projectId),
+      chapterVersionRepository.countByProject(projectId),
+      liveStateCacheRepository.findByProjectId(projectId),
+      temporalStateRepository.findByProjectId(projectId),
+      eventLogRepository.findConflictEvents(projectId, 10),
+      scenePlanRepository.countByProjectAndChapter(projectId, targetChapterNo),
+      sceneDraftRepository.countByProjectAndChapter(projectId, targetChapterNo),
+      sceneLoopRunRepository.findFirstByProjectAndChapter(projectId, targetChapterNo),
+      chapterCompositionRepository.findFirstByProjectAndChapter(projectId, targetChapterNo),
+      aiLogRepository.findRecentByProject(projectId, 5),
+      aiLogRepository.findPolishedReviewLogs(projectId, 20),
     ])
+
+    const summaryCount = summaries.length
+    const resolvedForeshadowingCount = resolvedForeshadowingItems.length
+    const abandonedForeshadowingCount = abandonedForeshadowingItems.length
 
     if (
       project.status === 'CHAPTER_POST_PROCESSING' &&
@@ -520,13 +480,10 @@ export class DashboardService {
       summaryCount > 0 &&
       (liveStateCache || eventCount > 0 || characterStateCount > 0)
     ) {
-      await prisma.novelProject.update({
-        where: { id: projectId },
-        data: {
-          status: 'READY_FOR_NEXT_CHAPTER',
-          currentStage: 'READY_FOR_NEXT_CHAPTER',
-          lastAcceptedChapterNo: Math.max(acceptedChapterNo, currentChapterNo),
-        },
+      await projectRepository.update(projectId, {
+        status: 'READY_FOR_NEXT_CHAPTER',
+        currentStage: 'READY_FOR_NEXT_CHAPTER',
+        lastAcceptedChapterNo: Math.max(acceptedChapterNo, currentChapterNo),
       })
       project.status = 'READY_FOR_NEXT_CHAPTER'
       project.currentStage = 'READY_FOR_NEXT_CHAPTER'

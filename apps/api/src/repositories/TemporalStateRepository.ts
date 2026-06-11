@@ -1,7 +1,7 @@
-import { prisma } from '../lib/prisma'
+import { prisma, PrismaTransaction } from '../lib/prisma'
 
 export class TemporalStateRepository {
-  async create(data: any) {
+  async create(data: any, tx?: PrismaTransaction) {
     const d = { ...data }
     if (d.activeConflicts && typeof d.activeConflicts !== 'string') d.activeConflicts = JSON.stringify(d.activeConflicts)
     if (d.activeForeshadowing && typeof d.activeForeshadowing !== 'string') d.activeForeshadowing = JSON.stringify(d.activeForeshadowing)
@@ -10,14 +10,14 @@ export class TemporalStateRepository {
     if (d.worldState && typeof d.worldState !== 'string') d.worldState = JSON.stringify(d.worldState)
     if (d.powerSystemState && typeof d.powerSystemState !== 'string') d.powerSystemState = JSON.stringify(d.powerSystemState)
     if (d.relationshipState && typeof d.relationshipState !== 'string') d.relationshipState = JSON.stringify(d.relationshipState)
-    return prisma.temporalState.create({ data: d })
+    return (tx ?? prisma).temporalState.create({ data: d })
   }
 
-  async findByProjectId(projectId: string) {
-    return prisma.temporalState.findUnique({ where: { projectId } })
+  async findByProjectId(projectId: string, tx?: PrismaTransaction) {
+    return (tx ?? prisma).temporalState.findUnique({ where: { projectId } })
   }
 
-  async update(id: string, data: any) {
+  async update(id: string, data: any, tx?: PrismaTransaction) {
     const d = { ...data }
     if (d.activeConflicts && typeof d.activeConflicts !== 'string') d.activeConflicts = JSON.stringify(d.activeConflicts)
     if (d.activeForeshadowing && typeof d.activeForeshadowing !== 'string') d.activeForeshadowing = JSON.stringify(d.activeForeshadowing)
@@ -26,10 +26,10 @@ export class TemporalStateRepository {
     if (d.worldState && typeof d.worldState !== 'string') d.worldState = JSON.stringify(d.worldState)
     if (d.powerSystemState && typeof d.powerSystemState !== 'string') d.powerSystemState = JSON.stringify(d.powerSystemState)
     if (d.relationshipState && typeof d.relationshipState !== 'string') d.relationshipState = JSON.stringify(d.relationshipState)
-    return prisma.temporalState.update({ where: { id }, data: d })
+    return (tx ?? prisma).temporalState.update({ where: { id }, data: d })
   }
 
-  async upsertByProjectId(projectId: string, data: any) {
+  async upsertByProjectId(projectId: string, data: any, tx?: PrismaTransaction) {
     const d = { ...data }
     if (d.activeConflicts && typeof d.activeConflicts !== 'string') d.activeConflicts = JSON.stringify(d.activeConflicts)
     if (d.activeForeshadowing && typeof d.activeForeshadowing !== 'string') d.activeForeshadowing = JSON.stringify(d.activeForeshadowing)
@@ -38,7 +38,7 @@ export class TemporalStateRepository {
     if (d.worldState && typeof d.worldState !== 'string') d.worldState = JSON.stringify(d.worldState)
     if (d.powerSystemState && typeof d.powerSystemState !== 'string') d.powerSystemState = JSON.stringify(d.powerSystemState)
     if (d.relationshipState && typeof d.relationshipState !== 'string') d.relationshipState = JSON.stringify(d.relationshipState)
-    return prisma.temporalState.upsert({
+    return (tx ?? prisma).temporalState.upsert({
       where: { projectId },
       create: { projectId, ...d },
       update: d,

@@ -1,9 +1,19 @@
-import { prisma } from '../lib/prisma'
 import { llmClient } from './LLMClient'
 import { promptService } from './PromptService'
 import { parseAndFixJson } from '../utils/jsonParser'
 import { aiLogRepository } from '../repositories/AiGenerationLogRepository'
 import { chapterRepository } from '../repositories/ChapterRepository'
+import { knowledgeEntryRepository } from '../repositories/KnowledgeEntryRepository'
+import { genreRuleRepository } from '../repositories/GenreRuleRepository'
+import { writingTemplateRepository } from '../repositories/WritingTemplateRepository'
+import { styleCorpusRepository } from '../repositories/StyleCorpusRepository'
+import { experienceRuleRepository } from '../repositories/ExperienceRuleRepository'
+import { experienceEvaluationRepository } from '../repositories/ExperienceEvaluationRepository'
+import { tensionCurvePointRepository } from '../repositories/TensionCurvePointRepository'
+import { retrievalLogRepository } from '../repositories/RetrievalLogRepository'
+import { templateUsageLogRepository } from '../repositories/TemplateUsageLogRepository'
+import { projectRepository } from '../repositories/ProjectRepository'
+import { reviewRepository } from '../repositories/ReviewRepository'
 import { defaultExperienceRules, defaultGenreRules, defaultKnowledgeEntries, defaultStyleCorpus, defaultWritingTemplates } from './v25SeedData'
 
 function json(value: any) {
@@ -50,50 +60,50 @@ function containsAny(text: string, tags: string[]) {
 export class V25SeedDataService {
   async seedDefaults() {
     for (const item of defaultKnowledgeEntries) {
-      await prisma.knowledgeEntry.upsert({
-        where: { id: 'seed-knowledge-' + item.title },
-        update: { ...item, tags: json(item.tags), isActive: true },
-        create: { id: 'seed-knowledge-' + item.title, ...item, tags: json(item.tags) },
-      })
+      await knowledgeEntryRepository.upsert(
+        'seed-knowledge-' + item.title,
+        { ...item, tags: json(item.tags) },
+        { ...item, tags: json(item.tags), isActive: true },
+      )
     }
     for (const item of defaultGenreRules) {
-      await prisma.genreRule.upsert({
-        where: { id: 'seed-genre-' + item.genre + '-' + item.title },
-        update: { ...item, isActive: true },
-        create: { id: 'seed-genre-' + item.genre + '-' + item.title, ...item },
-      })
+      await genreRuleRepository.upsert(
+        'seed-genre-' + item.genre + '-' + item.title,
+        { ...item },
+        { ...item, isActive: true },
+      )
     }
     for (const item of defaultWritingTemplates) {
-      await prisma.writingTemplate.upsert({
-        where: { id: 'seed-template-' + item.name },
-        update: { ...item, structure: json(item.structure)!, triggerTags: json(item.triggerTags), isActive: true },
-        create: { id: 'seed-template-' + item.name, ...item, structure: json(item.structure)!, triggerTags: json(item.triggerTags) },
-      })
+      await writingTemplateRepository.upsert(
+        'seed-template-' + item.name,
+        { ...item, structure: json(item.structure)!, triggerTags: json(item.triggerTags) },
+        { ...item, structure: json(item.structure)!, triggerTags: json(item.triggerTags), isActive: true },
+      )
     }
     for (const item of defaultExperienceRules) {
-      await prisma.experienceRule.upsert({
-        where: { id: 'seed-experience-' + item.ruleName },
-        update: { ...item, isActive: true },
-        create: { id: 'seed-experience-' + item.ruleName, ...item },
-      })
+      await experienceRuleRepository.upsert(
+        'seed-experience-' + item.ruleName,
+        { ...item },
+        { ...item, isActive: true },
+      )
     }
     for (const item of defaultStyleCorpus) {
-      await prisma.styleCorpus.upsert({
-        where: { id: 'seed-style-' + item.styleName + '-' + item.contentType },
-        update: { ...item, tags: json(item.tags), isActive: true },
-        create: { id: 'seed-style-' + item.styleName + '-' + item.contentType, ...item, tags: json(item.tags) },
-      })
+      await styleCorpusRepository.upsert(
+        'seed-style-' + item.styleName + '-' + item.contentType,
+        { ...item, tags: json(item.tags) },
+        { ...item, tags: json(item.tags), isActive: true },
+      )
     }
     return this.countDefaults()
   }
 
   async countDefaults() {
     const [knowledge, genreRules, templates, experienceRules, styleCorpus] = await Promise.all([
-      prisma.knowledgeEntry.count(),
-      prisma.genreRule.count(),
-      prisma.writingTemplate.count(),
-      prisma.experienceRule.count(),
-      prisma.styleCorpus.count(),
+      knowledgeEntryRepository.count(),
+      genreRuleRepository.count(),
+      writingTemplateRepository.count(),
+      experienceRuleRepository.count(),
+      styleCorpusRepository.count(),
     ])
     return { knowledge, genreRules, templates, experienceRules, styleCorpus }
   }
@@ -101,103 +111,77 @@ export class V25SeedDataService {
 
 export class KnowledgeBaseService {
   list(query: any = {}) {
-    return prisma.knowledgeEntry.findMany({
-      where: {
-        isActive: query.includeInactive ? undefined : true,
-        projectId: query.projectId,
-        scope: query.scope,
-        category: query.category,
-      },
-      orderBy: [{ priority: 'desc' }, { updatedAt: 'desc' }],
+    return knowledgeEntryRepository.findMany({
+      isActive: query.includeInactive ? undefined : true,
+      projectId: query.projectId,
+      scope: query.scope,
+      category: query.category,
+      includeInactive: query.includeInactive,
     })
   }
 
   create(input: any) {
-    return prisma.knowledgeEntry.create({ data: { ...input, tags: json(input.tags) } })
+    return knowledgeEntryRepository.create({ ...input, tags: json(input.tags) })
   }
 
   update(id: string, input: any) {
-    return prisma.knowledgeEntry.update({ where: { id }, data: { ...input, tags: input.tags !== undefined ? json(input.tags) : undefined } })
+    return knowledgeEntryRepository.update(id, { ...input, tags: input.tags !== undefined ? json(input.tags) : undefined })
   }
 
   getById(id: string) {
-    return prisma.knowledgeEntry.findUnique({ where: { id } })
+    return knowledgeEntryRepository.findById(id)
   }
 
   deactivate(id: string) {
-    return prisma.knowledgeEntry.update({ where: { id }, data: { isActive: false } })
+    return knowledgeEntryRepository.deactivate(id)
   }
 
-  async getForGeneration(input: { projectId: string; genre: string; category?: string; tags?: string[]; limit?: number }) {
-    const rows = await prisma.knowledgeEntry.findMany({
-      where: {
-        isActive: true,
-        category: input.category,
-        OR: [{ scope: 'system' }, { scope: 'genre' }, { scope: 'project', projectId: input.projectId }],
-      },
-      orderBy: [{ priority: 'desc' }, { updatedAt: 'desc' }],
-      take: Math.max(input.limit || 8, 20),
-    })
-    if (!input.tags?.length) return rows.slice(0, input.limit || 8)
-    return rows.filter(row => containsAny((row.title + row.content + (row.tags || '')), input.tags || [])).slice(0, input.limit || 8)
+  getForGeneration(input: { projectId: string; genre: string; category?: string; tags?: string[]; limit?: number }) {
+    return knowledgeEntryRepository.findForGeneration(input)
   }
 }
 
 export class GenreRuleService {
   async list(query: any = {}) {
-    return prisma.genreRule.findMany({
-      where: { isActive: query.includeInactive ? undefined : true, genre: query.genre, ruleType: query.ruleType },
-      orderBy: [{ priority: 'desc' }, { updatedAt: 'desc' }],
+    return genreRuleRepository.findMany({
+      isActive: query.includeInactive ? undefined : true,
+      genre: query.genre,
+      ruleType: query.ruleType,
+      includeInactive: query.includeInactive,
     })
   }
 
-  create(input: any) { return prisma.genreRule.create({ data: { ...input, examples: json(input.examples) } }) }
-  update(id: string, input: any) { return prisma.genreRule.update({ where: { id }, data: { ...input, examples: input.examples !== undefined ? json(input.examples) : undefined } }) }
+  create(input: any) { return genreRuleRepository.create({ ...input, examples: json(input.examples) }) }
+  update(id: string, input: any) { return genreRuleRepository.update(id, { ...input, examples: input.examples !== undefined ? json(input.examples) : undefined }) }
   seedDefaultRules() { return v25SeedDataService.seedDefaults() }
 
   async getRulesForStage(input: { genre: string; stage: 'outline' | 'chapter' | 'review' | 'polish' }) {
-    const stageTypes: Record<string, string[]> = {
-      outline: ['OPENING', 'PLOT', 'CHARACTER', 'POWER_SYSTEM'],
-      chapter: ['RHYTHM', 'CONFLICT', 'COOL_POINT', 'HOOK', 'POWER_SYSTEM'],
-      review: ['RHYTHM', 'CONFLICT', 'COOL_POINT', 'HOOK', 'CHARACTER'],
-      polish: ['COOL_POINT', 'HOOK', 'RHYTHM'],
-    }
-    return prisma.genreRule.findMany({
-      where: {
-        isActive: true,
-        ruleType: { in: stageTypes[input.stage] || [] },
-        OR: [{ genre: input.genre }, { genre: '通用' }],
-      },
-      orderBy: [{ priority: 'desc' }, { updatedAt: 'desc' }],
-      take: 10,
-    })
+    return genreRuleRepository.findRulesForStage(input)
   }
 }
 
 export class WritingTemplateService {
   list(query: any = {}) {
-    return prisma.writingTemplate.findMany({
-      where: { isActive: query.includeInactive ? undefined : true, genre: query.genre, templateType: query.templateType },
-      orderBy: [{ priority: 'desc' }, { updatedAt: 'desc' }],
+    return writingTemplateRepository.findMany({
+      isActive: query.includeInactive ? undefined : true,
+      genre: query.genre,
+      templateType: query.templateType,
+      includeInactive: query.includeInactive,
     })
   }
 
   create(input: any) {
-    return prisma.writingTemplate.create({ data: { ...input, structure: json(input.structure) || '{}', triggerTags: json(input.triggerTags), avoidWhen: json(input.avoidWhen), examples: json(input.examples) } })
+    return writingTemplateRepository.create({ ...input, structure: json(input.structure) || '{}', triggerTags: json(input.triggerTags), avoidWhen: json(input.avoidWhen), examples: json(input.examples) })
   }
 
   update(id: string, input: any) {
-    return prisma.writingTemplate.update({ where: { id }, data: { ...input, structure: input.structure !== undefined ? json(input.structure) : undefined, triggerTags: input.triggerTags !== undefined ? json(input.triggerTags) : undefined, avoidWhen: input.avoidWhen !== undefined ? json(input.avoidWhen) : undefined, examples: input.examples !== undefined ? json(input.examples) : undefined } })
+    return writingTemplateRepository.update(id, { ...input, structure: input.structure !== undefined ? json(input.structure) : undefined, triggerTags: input.triggerTags !== undefined ? json(input.triggerTags) : undefined, avoidWhen: input.avoidWhen !== undefined ? json(input.avoidWhen) : undefined, examples: input.examples !== undefined ? json(input.examples) : undefined })
   }
 
   seedDefaultTemplates() { return v25SeedDataService.seedDefaults() }
 
   async getTemplatesForChapter(input: { projectId: string; genre: string; chapterNo: number; outlineText: string; activeConflicts?: any[]; activeForeshadowing?: any[]; limit?: number }) {
-    const rows = await prisma.writingTemplate.findMany({
-      where: { isActive: true, OR: [{ genre: input.genre }, { genre: '通用' }, { genre: null }] },
-      orderBy: [{ priority: 'desc' }, { updatedAt: 'desc' }],
-      take: 30,
-    })
+    const rows = await writingTemplateRepository.findTemplatesForChapter(input)
     const queryText = [input.outlineText, JSON.stringify(input.activeConflicts || []), JSON.stringify(input.activeForeshadowing || [])].join('\n')
     const scored = rows.map(row => {
       const tags = parseJson<string[]>(row.triggerTags, [])
@@ -209,75 +193,54 @@ export class WritingTemplateService {
   }
 
   logUsage(input: { projectId: string; chapterNo?: number; templateId: string; stage: string; effectNote?: string }) {
-    return prisma.templateUsageLog.create({ data: input })
+    return templateUsageLogRepository.create(input)
   }
 }
 
 export class StyleCorpusService {
   list(query: any = {}) {
-    return prisma.styleCorpus.findMany({
-      where: { isActive: query.includeInactive ? undefined : true, projectId: query.projectId, genre: query.genre, styleName: query.styleName, contentType: query.contentType },
-      orderBy: [{ updatedAt: 'desc' }],
+    return styleCorpusRepository.findMany({
+      isActive: query.includeInactive ? undefined : true,
+      projectId: query.projectId,
+      genre: query.genre,
+      styleName: query.styleName,
+      contentType: query.contentType,
+      includeInactive: query.includeInactive,
     })
   }
 
-  create(input: any) { return prisma.styleCorpus.create({ data: { ...input, tags: json(input.tags) } }) }
-  update(id: string, input: any) { return prisma.styleCorpus.update({ where: { id }, data: { ...input, tags: input.tags !== undefined ? json(input.tags) : undefined } }) }
+  create(input: any) { return styleCorpusRepository.create({ ...input, tags: json(input.tags) }) }
+  update(id: string, input: any) { return styleCorpusRepository.update(id, { ...input, tags: input.tags !== undefined ? json(input.tags) : undefined }) }
 
   async getStyleForProject(input: { projectId: string; genre: string; styleName?: string; contentType?: string; limit?: number }) {
-    return prisma.styleCorpus.findMany({
-      where: {
-        isActive: true,
-        contentType: input.contentType,
-        OR: [
-          { projectId: input.projectId },
-          { projectId: null, genre: input.genre },
-          { projectId: null, genre: '通用' },
-          ...(input.styleName ? [{ projectId: null, styleName: input.styleName }] : []),
-        ],
-      },
-      orderBy: [{ updatedAt: 'desc' }],
-      take: input.limit || 5,
-    })
+    return styleCorpusRepository.findStyleForProject(input)
   }
 }
 
 export class ExperienceRuleService {
   list(query: any = {}) {
-    return prisma.experienceRule.findMany({
-      where: { isActive: query.includeInactive ? undefined : true, genre: query.genre, applyStage: query.applyStage, ruleCategory: query.ruleCategory },
-      orderBy: [{ weight: 'desc' }, { updatedAt: 'desc' }],
+    return experienceRuleRepository.findMany({
+      isActive: query.includeInactive ? undefined : true,
+      genre: query.genre,
+      applyStage: query.applyStage,
+      ruleCategory: query.ruleCategory,
+      includeInactive: query.includeInactive,
     })
   }
 
-  create(input: any) { return prisma.experienceRule.create({ data: input }) }
-  update(id: string, input: any) { return prisma.experienceRule.update({ where: { id }, data: input }) }
+  create(input: any) { return experienceRuleRepository.create(input) }
+  update(id: string, input: any) { return experienceRuleRepository.update(id, input) }
   seedDefaultRules() { return v25SeedDataService.seedDefaults() }
 
   async getRulesForGeneration(input: { genre: string; stage: 'outline' | 'chapter' | 'review' | 'polish'; categories?: string[]; limit?: number }) {
-    const stageMap: Record<string, string[]> = {
-      outline: ['OUTLINE', 'BEFORE_GENERATION'],
-      chapter: ['BEFORE_GENERATION', 'AFTER_GENERATION'],
-      review: ['AFTER_GENERATION'],
-      polish: ['POLISH'],
-    }
-    return prisma.experienceRule.findMany({
-      where: {
-        isActive: true,
-        applyStage: { in: stageMap[input.stage] || [] },
-        ruleCategory: input.categories?.length ? { in: input.categories } : undefined,
-        OR: [{ genre: input.genre }, { genre: '通用' }, { genre: null }],
-      },
-      orderBy: [{ weight: 'desc' }, { updatedAt: 'desc' }],
-      take: input.limit || 10,
-    })
+    return experienceRuleRepository.findRulesForGeneration(input)
   }
 }
 
 export class TensionCurveService {
   async createOrUpdatePoint(input: { projectId: string; chapterNo: number }) {
     const chapter = await chapterRepository.findByProjectAndNo(input.projectId, input.chapterNo)
-    const review = chapter ? await prisma.chapterReview.findFirst({ where: { chapterId: chapter.id }, orderBy: { createdAt: 'desc' } }) : null
+    const review = chapter ? await reviewRepository.findByChapterId(chapter.id) : null
     const evaluation = await experienceEvaluationService.getByChapter(input.projectId, input.chapterNo)
     const reviewScore = review?.overallScore || 75
     const expScore = evaluation?.overallScore || 75
@@ -286,9 +249,10 @@ export class TensionCurveService {
     const hookLevel = Math.min(100, Math.round((evaluation?.hookScore || reviewScore) * 0.9))
     const overallTension = Math.round((conflictLevel + coolPointLevel + hookLevel + (evaluation?.rhythmScore || expScore)) / 4)
     const suggestions = evaluation?.suggestions || json(['保持冲突递进', '章节末尾继续保留钩子'])
-    return prisma.tensionCurvePoint.upsert({
-      where: { projectId_chapterNo: { projectId: input.projectId, chapterNo: input.chapterNo } },
-      update: {
+    return tensionCurvePointRepository.upsert(
+      input.projectId,
+      input.chapterNo,
+      {
         chapterId: chapter?.id,
         conflictLevel,
         coolPointLevel,
@@ -300,10 +264,8 @@ export class TensionCurveService {
         analysis: `第${input.chapterNo}章张力 ${overallTension}，主要由冲突、爽点和结尾钩子共同构成。`,
         suggestions,
       },
-      create: {
-        projectId: input.projectId,
+      {
         chapterId: chapter?.id,
-        chapterNo: input.chapterNo,
         conflictLevel,
         coolPointLevel,
         crisisLevel: Math.min(100, conflictLevel + 5),
@@ -314,19 +276,15 @@ export class TensionCurveService {
         analysis: `第${input.chapterNo}章张力 ${overallTension}，主要由冲突、爽点和结尾钩子共同构成。`,
         suggestions,
       },
-    })
+    )
   }
 
   listByProject(projectId: string) {
-    return prisma.tensionCurvePoint.findMany({ where: { projectId }, orderBy: { chapterNo: 'asc' } })
+    return tensionCurvePointRepository.findManyByProject(projectId)
   }
 
   async analyzeRecentTension(input: { projectId: string; chapterNo?: number; windowSize?: number }) {
-    const points = await prisma.tensionCurvePoint.findMany({
-      where: { projectId: input.projectId, ...(input.chapterNo ? { chapterNo: { lte: input.chapterNo } } : {}) },
-      orderBy: { chapterNo: 'desc' },
-      take: input.windowSize || 5,
-    })
+    const points = await tensionCurvePointRepository.findRecent(input.projectId, input.chapterNo, input.windowSize || 5)
     const ordered = [...points].reverse()
     const averageTension = ordered.length ? Math.round(ordered.reduce((sum, p) => sum + p.overallTension, 0) / ordered.length) : 0
     const first = ordered[0]?.overallTension || 0
@@ -341,9 +299,9 @@ export class TensionCurveService {
 
 export class RetrievalService {
   async retrieveForChapterGeneration(input: { projectId: string; chapterNo: number }) {
-    const project = await prisma.novelProject.findUnique({ where: { id: input.projectId }, include: { outlines: { where: { chapterNo: input.chapterNo } } } })
+    const project = await projectRepository.findWithIncludes(input.projectId, { outlines: { where: { chapterNo: input.chapterNo } } })
     if (!project) throw new Error('Project not found: ' + input.projectId)
-    const outlineText = JSON.stringify(project.outlines[0] || {})
+    const outlineText = JSON.stringify((project as any).outlines[0] || {})
     const tags = [project.genre, project.style, outlineText]
     const [knowledgeEntries, genreRules, writingTemplates, styleCorpus, experienceRules, recentTensionPoints] = await Promise.all([
       knowledgeBaseService.getForGeneration({ projectId: input.projectId, genre: project.genre, tags, limit: 8 }),
@@ -351,7 +309,7 @@ export class RetrievalService {
       writingTemplateService.getTemplatesForChapter({ projectId: input.projectId, genre: project.genre, chapterNo: input.chapterNo, outlineText, limit: 5 }),
       styleCorpusService.getStyleForProject({ projectId: input.projectId, genre: project.genre, styleName: project.style, limit: 4 }),
       experienceRuleService.getRulesForGeneration({ genre: project.genre, stage: 'chapter', limit: 8 }),
-      prisma.tensionCurvePoint.findMany({ where: { projectId: input.projectId, chapterNo: { lt: input.chapterNo } }, orderBy: { chapterNo: 'desc' }, take: 5 }),
+      tensionCurvePointRepository.findRecent(input.projectId, input.chapterNo, 5, true),
     ])
     const result = {
       knowledgeEntries,
@@ -366,20 +324,18 @@ export class RetrievalService {
         resultCount: knowledgeEntries.length + genreRules.length + writingTemplates.length + styleCorpus.length + experienceRules.length + recentTensionPoints.length,
       },
     }
-    await prisma.retrievalLog.create({
-      data: {
-        projectId: input.projectId,
-        stage: 'RETRIEVAL_FOR_CHAPTER',
-        query: result.retrievalMeta.query,
-        resultSummary: `knowledge=${knowledgeEntries.length}, rules=${genreRules.length}, templates=${writingTemplates.length}`,
-        resultIds: json({
-          knowledgeEntries: knowledgeEntries.map(x => x.id),
-          genreRules: genreRules.map(x => x.id),
-          writingTemplates: writingTemplates.map(x => x.id),
-          styleCorpus: styleCorpus.map(x => x.id),
-          experienceRules: experienceRules.map(x => x.id),
-        }),
-      },
+    await retrievalLogRepository.create({
+      projectId: input.projectId,
+      stage: 'RETRIEVAL_FOR_CHAPTER',
+      query: result.retrievalMeta.query,
+      resultSummary: `knowledge=${knowledgeEntries.length}, rules=${genreRules.length}, templates=${writingTemplates.length}`,
+      resultIds: json({
+        knowledgeEntries: knowledgeEntries.map(x => x.id),
+        genreRules: genreRules.map(x => x.id),
+        writingTemplates: writingTemplates.map(x => x.id),
+        styleCorpus: styleCorpus.map(x => x.id),
+        experienceRules: experienceRules.map(x => x.id),
+      }),
     })
     return result
   }
@@ -422,34 +378,32 @@ export class ExperienceEvaluationService {
     }
     const data = normalizeExperienceEvaluation(parsed.success ? { ...fallback, ...(parsed.parsed as any) } : fallback)
     await aiLogRepository.create({ projectId: input.projectId, stage: 'EXPERIENCE_EVALUATE', prompt, rawResponse: result.rawText, parsedResult: JSON.stringify(data), success: parsed.success, errorMessage: parsed.success ? undefined : 'JSON parse failed; fallback used', modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
-    return prisma.experienceEvaluation.create({
-      data: {
-        projectId: input.projectId,
-        chapterId: chapter.id,
-        chapterNo: input.chapterNo,
-        overallScore: normalizeExperienceScore(data.overallScore) || 0,
-        coolPointScore: normalizeExperienceScore(data.coolPointScore),
-        conflictScore: normalizeExperienceScore(data.conflictScore),
-        rhythmScore: normalizeExperienceScore(data.rhythmScore),
-        hookScore: normalizeExperienceScore(data.hookScore),
-        characterScore: normalizeExperienceScore(data.characterScore),
-        commercialScore: normalizeExperienceScore(data.commercialScore),
-        problems: json(data.problems),
-        suggestions: json(data.suggestions),
-        matchedRules: json(data.matchedRules),
-        usedTemplates: json(data.usedTemplates),
-        rawResponse: result.rawText,
-      },
+    return experienceEvaluationRepository.create({
+      projectId: input.projectId,
+      chapterId: chapter.id,
+      chapterNo: input.chapterNo,
+      overallScore: normalizeExperienceScore(data.overallScore) || 0,
+      coolPointScore: normalizeExperienceScore(data.coolPointScore),
+      conflictScore: normalizeExperienceScore(data.conflictScore),
+      rhythmScore: normalizeExperienceScore(data.rhythmScore),
+      hookScore: normalizeExperienceScore(data.hookScore),
+      characterScore: normalizeExperienceScore(data.characterScore),
+      commercialScore: normalizeExperienceScore(data.commercialScore),
+      problems: json(data.problems),
+      suggestions: json(data.suggestions),
+      matchedRules: json(data.matchedRules),
+      usedTemplates: json(data.usedTemplates),
+      rawResponse: result.rawText,
     })
   }
 
   async getByChapter(projectId: string, chapterNo: number) {
-    const row = await prisma.experienceEvaluation.findFirst({ where: { projectId, chapterNo }, orderBy: { createdAt: 'desc' } })
+    const row = await experienceEvaluationRepository.findFirstByProjectAndChapter(projectId, chapterNo)
     return normalizeExperienceEvaluation(row)
   }
 
   async listByProject(projectId: string) {
-    const rows = await prisma.experienceEvaluation.findMany({ where: { projectId }, orderBy: [{ chapterNo: 'asc' }, { createdAt: 'desc' }] })
+    const rows = await experienceEvaluationRepository.findManyByProject(projectId)
     return rows.map((row) => normalizeExperienceEvaluation(row))
   }
 }
@@ -463,7 +417,7 @@ export class CreativeAnalysisService {
 
   async generate(projectId: string) {
     const [project, evaluations, tensionAnalysis] = await Promise.all([
-      prisma.novelProject.findUnique({ where: { id: projectId }, include: { concepts: true, worldSetting: true, characters: true } }),
+      projectRepository.findWithIncludes(projectId, { concepts: true, worldSetting: true, characters: true }),
       experienceEvaluationService.listByProject(projectId),
       tensionCurveService.analyzeRecentTension({ projectId, windowSize: 8 }),
     ])

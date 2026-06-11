@@ -1,4 +1,4 @@
-import { prisma } from '../lib/prisma'
+import { prisma, PrismaTransaction } from '../lib/prisma'
 
 // Map LLM output fields to Prisma schema fields
 function mapCharacterFields(c: any) {
@@ -19,14 +19,17 @@ function mapCharacterFields(c: any) {
 }
 
 export class CharacterRepository {
-  async createMany(projectId: string, characters: any[]) {
+  async createMany(projectId: string, characters: any[], tx?: PrismaTransaction) {
+    if (tx) {
+      return Promise.all(characters.map(c => tx.characterCard.create({ data: { projectId, ...mapCharacterFields(c) } })))
+    }
     return prisma.$transaction(
       characters.map(c => prisma.characterCard.create({ data: { projectId, ...mapCharacterFields(c) } }))
     )
   }
 
-  async findByProjectId(projectId: string) {
-    return prisma.characterCard.findMany({ where: { projectId }, orderBy: { createdAt: 'asc' } })
+  async findByProjectId(projectId: string, tx?: PrismaTransaction) {
+    return (tx ?? prisma).characterCard.findMany({ where: { projectId }, orderBy: { createdAt: 'asc' } })
   }
 }
 

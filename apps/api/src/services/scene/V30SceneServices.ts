@@ -1,3 +1,10 @@
+import { scenePlanRepository } from '../../repositories/ScenePlanRepository'
+import { sceneDraftRepository } from '../../repositories/SceneDraftRepository'
+import { sceneValidationRepository } from '../../repositories/SceneValidationRepository'
+import { sceneRepairRepository } from '../../repositories/SceneRepairRepository'
+import { sceneStatePatchRepository } from '../../repositories/SceneStatePatchRepository'
+import { sceneLoopRunRepository } from '../../repositories/SceneLoopRunRepository'
+import { chapterCompositionRepository } from '../../repositories/ChapterCompositionRepository'
 import { prisma } from '../../lib/prisma'
 import { promptService } from '../PromptService'
 import { llmClient } from '../LLMClient'
@@ -46,14 +53,11 @@ async function generateJson(input: { projectId: string; stage: string; prompt: s
 
 export class ScenePlanner {
   async planChapter(input: { projectId: string; chapterNo: number; forceRegenerate?: boolean }) {
-    const existing = await prisma.scenePlan.findMany({
-      where: { projectId: input.projectId, chapterNo: input.chapterNo },
-      orderBy: { sceneNo: 'asc' },
-    })
+    const existing = await scenePlanRepository.findManyByProjectAndChapter(input.projectId, input.chapterNo)
     if (existing.length > 0 && !input.forceRegenerate) return existing
 
     if (input.forceRegenerate) {
-      await prisma.scenePlan.deleteMany({ where: { projectId: input.projectId, chapterNo: input.chapterNo } })
+      await scenePlanRepository.deleteManyByProjectAndChapter(input.projectId, input.chapterNo)
     }
 
     const ctx = await contextBuilder.buildChapterContextV25({ projectId: input.projectId, chapterNo: input.chapterNo })
@@ -75,8 +79,7 @@ export class ScenePlanner {
     const created = []
     for (const scene of normalized) {
       const sceneNo: number = Number(scene.sceneNo || created.length + 1)
-      created.push(await prisma.scenePlan.create({
-        data: {
+      created.push(await scenePlanRepository.create({
           projectId: input.projectId,
           chapterNo: input.chapterNo,
           outlineId: outline?.id,
@@ -95,8 +98,7 @@ export class ScenePlanner {
           relatedTemplates: json(scene.relatedTemplates),
           relatedForeshadowing: json(scene.relatedForeshadowing),
           rawResponse,
-        },
-      }))
+        }))
     }
     return created
   }
@@ -104,12 +106,12 @@ export class ScenePlanner {
 
 export class SceneContextBuilder {
   async buildSceneContext(input: { projectId: string; chapterNo: number; sceneNo: number }) {
-    const [project, chapterContext, scenePlan, priorDrafts, priorPatches] = await Promise.all([
+      const [project, chapterContext, scenePlan, priorDrafts, priorPatches] = await Promise.all([
       projectRepository.findById(input.projectId),
       contextBuilder.buildChapterContextV25({ projectId: input.projectId, chapterNo: input.chapterNo }),
-      prisma.scenePlan.findUnique({ where: { projectId_chapterNo_sceneNo: input } }),
-      prisma.sceneDraft.findMany({ where: { projectId: input.projectId, chapterNo: input.chapterNo, sceneNo: { lt: input.sceneNo } }, orderBy: { sceneNo: 'asc' } }),
-      prisma.sceneStatePatch.findMany({ where: { projectId: input.projectId, chapterNo: input.chapterNo }, orderBy: { sceneNo: 'asc' } }),
+      scenePlanRepository.findByCompoundKey(input.projectId, input.chapterNo, input.sceneNo),
+      sceneDraftRepository.findManyByProjectAndChapter(input.projectId, input.chapterNo, { beforeSceneNo: input.sceneNo }),
+      sceneStatePatchRepository.findManyByProjectAndChapter(input.projectId, input.chapterNo),
     ])
     if (!scenePlan) throw new AppError(ErrorCode.VALIDATION_ERROR, 'Scene plan not found', 404)
     return {
@@ -131,16 +133,15 @@ export class SceneContextBuilder {
 
 export class SceneWriter {
   async writeScene(input: { projectId: string; chapterNo: number; scenePlanId: string }) {
-    const plan = await prisma.scenePlan.findUnique({ where: { id: input.scenePlanId } })
+    const plan = await scenePlanRepository.findById(input.scenePlanId)
     if (!plan) throw new AppError(ErrorCode.VALIDATION_ERROR, 'Scene plan not found', 404)
-    await prisma.scenePlan.update({ where: { id: plan.id }, data: { status: 'GENERATING' } })
+    await scenePlanRepository.update(plan.id, { status: 'GENERATING' })
     const ctx = await sceneContextBuilder.buildSceneContext({ projectId: input.projectId, chapterNo: input.chapterNo, sceneNo: plan.sceneNo })
     const prompt = promptService.render('scene_write', { sceneContext: JSON.stringify(ctx, null, 2) })
     const fallback = { content: `${plan.sceneTitle}\n\n本场景围绕${plan.sceneGoal}展开，冲突逐步升级，并在结尾留下新的期待。`, usedTemplates: [], usedRules: [], wordCount: 120 }
     const { data, rawResponse } = await generateJson({ projectId: input.projectId, stage: 'scene_write', prompt, fallback })
     const content = data.content || fallback.content
-    const draft = await prisma.sceneDraft.create({
-      data: {
+    const draft = await sceneDraftRepository.create({
         projectId: input.projectId,
         chapterNo: input.chapterNo,
         scenePlanId: plan.id,
@@ -151,26 +152,24 @@ export class SceneWriter {
         usedTemplates: json(data.usedTemplates),
         usedRules: json(data.usedRules),
         rawResponse,
-      },
-    })
-    await prisma.scenePlan.update({ where: { id: plan.id }, data: { status: 'GENERATED' } })
+      })
+    await scenePlanRepository.update(plan.id, { status: 'GENERATED' })
     return draft
   }
 }
 
 export class SceneValidator {
   async validateScene(input: { projectId: string; chapterNo: number; sceneDraftId: string }) {
-    const draft = await prisma.sceneDraft.findUnique({ where: { id: input.sceneDraftId }, include: { scenePlan: true } })
+    const draft = await sceneDraftRepository.findById(input.sceneDraftId, { scenePlan: true })
     if (!draft) throw new AppError(ErrorCode.VALIDATION_ERROR, 'Scene draft not found', 404)
-    await prisma.scenePlan.update({ where: { id: draft.scenePlanId }, data: { status: 'VALIDATING' } })
+    await scenePlanRepository.update(draft.scenePlanId, { status: 'VALIDATING' })
     const ctx = await sceneContextBuilder.buildSceneContext({ projectId: input.projectId, chapterNo: input.chapterNo, sceneNo: draft.sceneNo })
     const prompt = promptService.render('scene_validate', { sceneContext: JSON.stringify({ ...ctx, draftContent: draft.content }, null, 2) })
     const fallback = { overallScore: 80, goalAchieved: true, consistencyScore: 80, characterScore: 80, conflictScore: 80, rhythmScore: 80, tensionScore: 80, hookScore: 80, problems: [], suggestions: [], needsRepair: false, repairInstructions: '' }
     const { data, rawResponse } = await generateJson({ projectId: input.projectId, stage: 'scene_validate', prompt, fallback })
     const overallScore = Number(data.overallScore || 0)
     const needsRepair = Boolean(data.needsRepair) || overallScore < 75 || data.goalAchieved === false
-    const validation = await prisma.sceneValidation.create({
-      data: {
+    const validation = await sceneValidationRepository.create({
         projectId: input.projectId,
         chapterNo: input.chapterNo,
         scenePlanId: draft.scenePlanId,
@@ -188,9 +187,8 @@ export class SceneValidator {
         needsRepair,
         repairInstructions: data.repairInstructions,
         rawResponse,
-      },
-    })
-    await prisma.scenePlan.update({ where: { id: draft.scenePlanId }, data: { status: needsRepair ? 'VALIDATED' : 'VALIDATED' } })
+      })
+    await scenePlanRepository.update(draft.scenePlanId, { status: needsRepair ? 'VALIDATED' : 'VALIDATED' })
     return validation
   }
 }
@@ -198,49 +196,50 @@ export class SceneValidator {
 export class SceneRepairEngine {
   async repairScene(input: { projectId: string; chapterNo: number; sceneDraftId: string; validationId: string; maxRounds?: number }) {
     const [draft, validation] = await Promise.all([
-      prisma.sceneDraft.findUnique({ where: { id: input.sceneDraftId }, include: { scenePlan: true } }),
-      prisma.sceneValidation.findUnique({ where: { id: input.validationId } }),
+      sceneDraftRepository.findById(input.sceneDraftId, { scenePlan: true }),
+      sceneValidationRepository.findById(input.validationId),
     ])
     if (!draft || !validation) throw new AppError(ErrorCode.VALIDATION_ERROR, 'Scene draft or validation not found', 404)
-    await prisma.scenePlan.update({ where: { id: draft.scenePlanId }, data: { status: 'REPAIRING' } })
-    const repairRound = await prisma.sceneRepair.count({ where: { sceneDraftId: draft.id } }) + 1
+    const plan = (draft as any).scenePlan || await scenePlanRepository.findById(draft.scenePlanId)
+    await scenePlanRepository.update(draft.scenePlanId, { status: 'REPAIRING' })
+    const repairRound = await sceneRepairRepository.countByDraftId(draft.id) + 1
     const prompt = promptService.render('scene_repair', {
-      repairContext: JSON.stringify({ plan: draft.scenePlan, beforeContent: draft.content, validation }, null, 2),
+      repairContext: JSON.stringify({ plan, beforeContent: draft.content, validation }, null, 2),
     })
     const fallback = { afterContent: draft.content, repairResult: { fixedProblems: [], notes: 'No repair fallback.' } }
     const { data } = await generateJson({ projectId: input.projectId, stage: 'scene_repair', prompt, fallback })
     const afterContent = data.afterContent || draft.content
-    await prisma.sceneRepair.create({
-      data: {
-        projectId: input.projectId,
-        chapterNo: input.chapterNo,
-        scenePlanId: draft.scenePlanId,
-        sceneDraftId: draft.id,
-        repairRound,
-        beforeContent: draft.content,
-        afterContent,
-        repairReason: validation.repairInstructions || 'Scene validation requested repair',
-        repairResult: json(data.repairResult),
-      },
+    const updated = await prisma.$transaction(async (tx) => {
+      await sceneRepairRepository.create({
+          projectId: input.projectId,
+          chapterNo: input.chapterNo,
+          scenePlanId: draft.scenePlanId,
+          sceneDraftId: draft.id,
+          repairRound,
+          beforeContent: draft.content,
+          afterContent,
+          repairReason: validation.repairInstructions || 'Scene validation requested repair',
+          repairResult: json(data.repairResult),
+        }, tx)
+      const draftUpdated = await sceneDraftRepository.update(draft.id, {
+        content: afterContent, wordCount: wordCount(afterContent), status: 'REPAIRED',
+      }, tx)
+      await scenePlanRepository.update(draft.scenePlanId, { status: 'REPAIRED' }, tx)
+      return draftUpdated
     })
-    const updated = await prisma.sceneDraft.update({
-      where: { id: draft.id },
-      data: { content: afterContent, wordCount: wordCount(afterContent), status: 'REPAIRED' },
-    })
-    await prisma.scenePlan.update({ where: { id: draft.scenePlanId }, data: { status: 'REPAIRED' } })
     return updated
   }
 }
 
 export class SceneStateUpdater {
   async extractPatch(input: { projectId: string; chapterNo: number; sceneDraftId: string }) {
-    const draft = await prisma.sceneDraft.findUnique({ where: { id: input.sceneDraftId }, include: { scenePlan: true } })
+    const draft = await sceneDraftRepository.findById(input.sceneDraftId, { scenePlan: true })
     if (!draft) throw new AppError(ErrorCode.VALIDATION_ERROR, 'Scene draft not found', 404)
-    const prompt = promptService.render('scene_state_patch', { sceneContext: JSON.stringify({ plan: draft.scenePlan, content: draft.content }, null, 2) })
+    const plan = (draft as any).scenePlan || await scenePlanRepository.findById(draft.scenePlanId)
+    const prompt = promptService.render('scene_state_patch', { sceneContext: JSON.stringify({ plan, content: draft.content }, null, 2) })
     const fallback = { characterChanges: [], locationChanges: [], conflictChanges: [], foreshadowingChanges: [], itemChanges: [], powerChanges: [], relationshipChanges: [], eventCandidates: [] }
     const { data } = await generateJson({ projectId: input.projectId, stage: 'scene_state_patch', prompt, fallback })
-    return prisma.sceneStatePatch.create({
-      data: {
+    return sceneStatePatchRepository.create({
         projectId: input.projectId,
         chapterNo: input.chapterNo,
         sceneNo: draft.sceneNo,
@@ -253,12 +252,11 @@ export class SceneStateUpdater {
         powerChanges: json(data.powerChanges),
         relationshipChanges: json(data.relationshipChanges),
         eventCandidates: json(data.eventCandidates),
-      },
-    })
+      })
   }
 
   async applyPatchToLiveState(input: { projectId: string; patchId: string }) {
-    const patch = await prisma.sceneStatePatch.findUnique({ where: { id: input.patchId } })
+    const patch = await sceneStatePatchRepository.findById(input.patchId)
     if (!patch) return
     const cache = await liveStateCacheService.get(input.projectId) || await liveStateCacheService.init(input.projectId) as any
     const current = cache?.cacheData || {}
@@ -266,13 +264,13 @@ export class SceneStateUpdater {
     await liveStateCacheService.updateCacheData(input.projectId, {
       scenePatches: patches.concat([{ id: patch.id, chapterNo: patch.chapterNo, sceneNo: patch.sceneNo }]).slice(-30),
     })
-    await prisma.sceneStatePatch.update({ where: { id: input.patchId }, data: { appliedToLiveState: true, appliedAt: new Date() } })
+    await sceneStatePatchRepository.updateApplied(input.patchId, true, new Date())
   }
 }
 
 export class ChapterComposer {
   async composeChapter(input: { projectId: string; chapterNo: number; loopRunId?: string }) {
-    const drafts = await prisma.sceneDraft.findMany({ where: { projectId: input.projectId, chapterNo: input.chapterNo }, orderBy: { sceneNo: 'asc' } })
+    const drafts = await sceneDraftRepository.findManyByProjectAndChapter(input.projectId, input.chapterNo)
     if (drafts.length === 0) throw new AppError(ErrorCode.VALIDATION_ERROR, 'No scene drafts to compose', 400)
     const prompt = promptService.render('scene_compose', {
       compositionContext: JSON.stringify({ chapterNo: input.chapterNo, drafts: drafts.map(d => ({ sceneNo: d.sceneNo, content: d.content })) }, null, 2),
@@ -281,8 +279,7 @@ export class ChapterComposer {
     const fallback = { title: `第${input.chapterNo}章`, composedContent: fallbackContent, transitionNotes: [], polishNotes: [], wordCount: wordCount(fallbackContent) }
     const { data, rawResponse } = await generateJson({ projectId: input.projectId, stage: 'scene_compose', prompt, fallback })
     const composedContent = data.composedContent || fallbackContent
-    const composition = await prisma.chapterComposition.create({
-      data: {
+    const composition = await chapterCompositionRepository.create({
         projectId: input.projectId,
         chapterNo: input.chapterNo,
         loopRunId: input.loopRunId,
@@ -292,53 +289,57 @@ export class ChapterComposer {
         polishNotes: json(data.polishNotes),
         wordCount: Number(data.wordCount || wordCount(composedContent)),
         rawResponse,
-      },
+      })
+
+    // Atomically update chapter, link composition/drafts/plans, update project status
+    const result = await prisma.$transaction(async (tx) => {
+      let chapter = await chapterRepository.findByProjectAndNo(input.projectId, input.chapterNo, tx)
+      if (chapter) {
+        chapter = await chapterRepository.update(input.projectId, input.chapterNo, {
+          title: data.title || chapter.title,
+          content: composedContent,
+          wordCount: composition.wordCount,
+          rawResponse,
+          status: 'CHAPTER_GENERATED',
+        }, tx)
+      } else {
+        chapter = await chapterRepository.create({
+          projectId: input.projectId,
+          chapterNo: input.chapterNo,
+          title: data.title || `第${input.chapterNo}章`,
+          content: composedContent,
+          wordCount: composition.wordCount,
+          rawResponse,
+          status: 'CHAPTER_GENERATED',
+        }, tx)
+      }
+      await chapterCompositionRepository.update(composition.id, { chapterId: chapter.id }, tx)
+      await sceneDraftRepository.updateManyByProjectAndChapter(input.projectId, input.chapterNo, { chapterId: chapter.id }, tx)
+      await scenePlanRepository.updateManyByProjectAndChapter(input.projectId, input.chapterNo, { status: 'COMPOSED' }, tx)
+      await projectRepository.updateStatus(input.projectId, 'CHAPTER_GENERATED', 'CHAPTER_GENERATED', tx)
+      await projectRepository.update(input.projectId, { lastGeneratedChapterNo: input.chapterNo }, tx)
+      return chapter
     })
 
-    let chapter = await chapterRepository.findByProjectAndNo(input.projectId, input.chapterNo)
-    if (chapter) {
-      chapter = await chapterRepository.update(input.projectId, input.chapterNo, {
-        title: data.title || chapter.title,
-        content: composedContent,
-        wordCount: composition.wordCount,
-        rawResponse,
-        status: 'CHAPTER_GENERATED',
-      })
-    } else {
-      chapter = await chapterRepository.create({
-        projectId: input.projectId,
-        chapterNo: input.chapterNo,
-        title: data.title || `第${input.chapterNo}章`,
-        content: composedContent,
-        wordCount: composition.wordCount,
-        rawResponse,
-        status: 'CHAPTER_GENERATED',
-      })
-    }
-    await prisma.chapterComposition.update({ where: { id: composition.id }, data: { chapterId: chapter.id } })
-    await prisma.sceneDraft.updateMany({ where: { projectId: input.projectId, chapterNo: input.chapterNo }, data: { chapterId: chapter.id } })
-    await prisma.scenePlan.updateMany({ where: { projectId: input.projectId, chapterNo: input.chapterNo }, data: { status: 'COMPOSED' } })
     await chapterVersionService.createVersion({
       projectId: input.projectId,
-      chapterId: chapter.id,
+      chapterId: result.id,
       chapterNo: input.chapterNo,
       versionType: 'GENERATED',
-      title: chapter.title,
-      content: chapter.content,
+      title: result.title,
+      content: result.content,
       changeReason: 'Chapter composed from V3.0 scenes',
     })
-    await projectRepository.updateStatus(input.projectId, 'CHAPTER_GENERATED', 'CHAPTER_GENERATED')
-    await projectRepository.update(input.projectId, { lastGeneratedChapterNo: input.chapterNo })
-    return prisma.chapterComposition.findUnique({ where: { id: composition.id } })
+    return chapterCompositionRepository.findById(composition.id)
   }
 }
 
 export class ReactiveGenerationLoop {
   async generateChapterByScenes(input: { projectId: string; chapterNo: number; options?: { forceReplan?: boolean; maxRepairRounds?: number; autoCompose?: boolean } }) {
-    const run = await prisma.sceneLoopRun.create({ data: { projectId: input.projectId, chapterNo: input.chapterNo } })
+    const run = await sceneLoopRunRepository.create({ projectId: input.projectId, chapterNo: input.chapterNo } as any)
     try {
       const plans = await scenePlanner.planChapter({ projectId: input.projectId, chapterNo: input.chapterNo, forceRegenerate: input.options?.forceReplan })
-      await prisma.sceneLoopRun.update({ where: { id: run.id }, data: { totalScenes: plans.length } })
+      await sceneLoopRunRepository.update(run.id, { totalScenes: plans.length })
       let repairedScenes = 0
       let failedScenes = 0
       for (const plan of plans) {
@@ -352,15 +353,15 @@ export class ReactiveGenerationLoop {
           }
           const patch = await sceneStateUpdater.extractPatch({ projectId: input.projectId, chapterNo: input.chapterNo, sceneDraftId: draft.id })
           await sceneStateUpdater.applyPatchToLiveState({ projectId: input.projectId, patchId: patch.id })
-          await prisma.sceneLoopRun.update({ where: { id: run.id }, data: { completedScenes: { increment: 1 }, repairedScenes, failedScenes } })
+          await sceneLoopRunRepository.update(run.id, { completedScenes: { increment: 1 }, repairedScenes, failedScenes })
         } catch (e) {
           failedScenes++
-          await prisma.scenePlan.update({ where: { id: plan.id }, data: { status: 'FAILED' } })
+          await scenePlanRepository.update(plan.id, { status: 'FAILED' })
           logger.warn('Scene generation failed: ' + String(e))
         }
       }
       const composition = input.options?.autoCompose === false ? null : await chapterComposer.composeChapter({ projectId: input.projectId, chapterNo: input.chapterNo, loopRunId: run.id })
-      await prisma.sceneLoopRun.update({ where: { id: run.id }, data: { status: failedScenes ? 'FAILED' : 'COMPLETED', repairedScenes, failedScenes, finishedAt: new Date() } })
+      await sceneLoopRunRepository.update(run.id, { status: failedScenes ? 'FAILED' : 'COMPLETED', repairedScenes, failedScenes, finishedAt: new Date() })
       const chapter = await chapterRepository.findByProjectAndNo(input.projectId, input.chapterNo)
       return {
         loopRunId: run.id,
@@ -374,7 +375,7 @@ export class ReactiveGenerationLoop {
         status: failedScenes ? 'FAILED' : 'COMPLETED',
       }
     } catch (e) {
-      await prisma.sceneLoopRun.update({ where: { id: run.id }, data: { status: 'FAILED', errorMessage: String(e), finishedAt: new Date() } })
+      await sceneLoopRunRepository.update(run.id, { status: 'FAILED', errorMessage: String(e), finishedAt: new Date() })
       throw e
     }
   }
@@ -382,32 +383,32 @@ export class ReactiveGenerationLoop {
 
 export class SceneDebugService {
   getPlans(projectId: string, chapterNo: number) {
-    return prisma.scenePlan.findMany({ where: { projectId, chapterNo }, orderBy: { sceneNo: 'asc' } })
+    return scenePlanRepository.findManyByProjectAndChapter(projectId, chapterNo)
   }
 
   getDrafts(projectId: string, chapterNo: number) {
-    return prisma.sceneDraft.findMany({ where: { projectId, chapterNo }, orderBy: { sceneNo: 'asc' } })
+    return sceneDraftRepository.findManyByProjectAndChapter(projectId, chapterNo)
   }
 
   async getScene(projectId: string, chapterNo: number, sceneNo: number) {
-    const plan = await prisma.scenePlan.findUnique({ where: { projectId_chapterNo_sceneNo: { projectId, chapterNo, sceneNo } } })
-    const draft = await prisma.sceneDraft.findFirst({ where: { projectId, chapterNo, sceneNo }, orderBy: { createdAt: 'desc' } })
-    const validations = draft ? await prisma.sceneValidation.findMany({ where: { sceneDraftId: draft.id }, orderBy: { createdAt: 'desc' } }) : []
-    const repairs = draft ? await prisma.sceneRepair.findMany({ where: { sceneDraftId: draft.id }, orderBy: { createdAt: 'desc' } }) : []
-    const patches = draft ? await prisma.sceneStatePatch.findMany({ where: { sceneDraftId: draft.id }, orderBy: { createdAt: 'desc' } }) : []
+    const plan = await scenePlanRepository.findByCompoundKey(projectId, chapterNo, sceneNo)
+    const draft = await sceneDraftRepository.findByCompoundKey(projectId, chapterNo, sceneNo)
+    const validations = draft ? await sceneValidationRepository.findManyByDraftId(draft.id) : []
+    const repairs = draft ? await sceneRepairRepository.findManyByDraftId(draft.id) : []
+    const patches = draft ? await sceneStatePatchRepository.findManyByDraftId(draft.id) : []
     return { plan, draft, validations, repairs, patches }
   }
 
   getLoopRuns(projectId: string, chapterNo: number) {
-    return prisma.sceneLoopRun.findMany({ where: { projectId, chapterNo }, orderBy: { startedAt: 'desc' } })
+    return sceneLoopRunRepository.findManyByProjectAndChapter(projectId, chapterNo)
   }
 
   getLoopRun(loopRunId: string) {
-    return prisma.sceneLoopRun.findUnique({ where: { id: loopRunId } })
+    return sceneLoopRunRepository.findById(loopRunId)
   }
 
   getComposition(projectId: string, chapterNo: number) {
-    return prisma.chapterComposition.findFirst({ where: { projectId, chapterNo }, orderBy: { createdAt: 'desc' } })
+    return chapterCompositionRepository.findFirstByProjectAndChapter(projectId, chapterNo)
   }
 }
 

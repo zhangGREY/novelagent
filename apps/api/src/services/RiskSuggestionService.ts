@@ -3,7 +3,11 @@ import {
   RiskSuggestionActionType,
   RiskSuggestionDto,
 } from '@novel-agent/shared'
-import { prisma } from '../lib/prisma'
+import { projectRepository } from '../repositories/ProjectRepository'
+import { reviewRepository } from '../repositories/ReviewRepository'
+import { foreshadowingRepository } from '../repositories/ForeshadowingRepository'
+import { outlineRepository } from '../repositories/OutlineRepository'
+import { knowledgeEntryRepository } from '../repositories/KnowledgeEntryRepository'
 import { AppError, ErrorCode } from '../utils/errors'
 import { orchestrator } from './NovelOrchestrator'
 
@@ -46,13 +50,7 @@ function buildSuggestion(seed: SuggestionSeed): RiskSuggestionDto {
 }
 
 async function loadProjectWorkflow(projectId: string) {
-  const project = await prisma.novelProject.findUnique({
-    where: { id: projectId },
-    include: {
-      outlines: { orderBy: { chapterNo: 'asc' } },
-      chapters: { orderBy: { chapterNo: 'asc' } },
-    },
-  })
+  const project = await projectRepository.findById(projectId)
   if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
 
   const currentChapterNo = project.lastGeneratedChapterNo || project.lastAcceptedChapterNo || project.chapters[project.chapters.length - 1]?.chapterNo || 1
@@ -60,16 +58,9 @@ async function loadProjectWorkflow(projectId: string) {
     .slice()
     .sort((a, b) => b.chapterNo - a.chapterNo)[0]
   const latestReview = latestChapter
-    ? await prisma.chapterReview.findFirst({
-        where: { projectId, chapterId: latestChapter.id },
-        orderBy: { createdAt: 'desc' },
-      })
+    ? await reviewRepository.findByProjectAndChapterId(projectId, latestChapter.id)
     : null
-  const openForeshadowing = await prisma.foreshadowingItem.findMany({
-    where: { projectId, status: 'OPEN' },
-    orderBy: [{ importance: 'desc' }, { createdChapterNo: 'asc' }],
-    take: 50,
-  })
+  const openForeshadowing = await foreshadowingRepository.findOpenByProject(projectId, 50)
   const generatedChapterNos = new Set(project.chapters.map((chapter) => chapter.chapterNo))
   const nextChapterNo = (project.lastAcceptedChapterNo || 0) + 1
   const nextOutline = project.outlines.find((outline) => outline.chapterNo >= nextChapterNo && !generatedChapterNos.has(outline.chapterNo))
@@ -352,15 +343,12 @@ export class RiskSuggestionService {
       ? `伏笔回收后抛出新的疑问：回收结果指向更大的危机或隐藏人物。`
       : '结尾必须留下明确追读钩子：新的危机、反转证据或下一步目标。'
 
-    const updated = await prisma.novelOutline.update({
-      where: { id: ctx.nextOutline.id },
-      data: {
+    const updated = await outlineRepository.update(ctx.nextOutline.id, {
         mainEvent: appendField(ctx.nextOutline.mainEvent, lowReview ? '质量修复：补一场有代价的关键行动，避免只解释不推进。' : recoveryText),
         conflict: appendField(ctx.nextOutline.conflict, lowReview ? '质量修复：加入更明确的外部阻力和主角选择压力。' : '伏笔回收必须伴随阻力，避免直接揭答案。'),
         foreshadowing: appendField(ctx.nextOutline.foreshadowing, recoveryText),
         hook: appendField(ctx.nextOutline.hook, hookText),
-      },
-    })
+      })
 
     return {
       suggestionId: suggestion.id,
@@ -385,14 +373,11 @@ export class RiskSuggestionService {
       const outline = targets[index]
       const item = items[index]
       const text = `安排回收伏笔：“${foreshadowingLabel(item)}”。`
-      const updated = await prisma.novelOutline.update({
-        where: { id: outline.id },
-        data: {
+      const updated = await outlineRepository.update(outline.id, {
           mainEvent: appendField(outline.mainEvent, `${text} 让回收推动本章主要事件。`),
           foreshadowing: appendField(outline.foreshadowing, `${text} 不直接标记已回收，等待章节接受后的后处理确认。`),
           hook: appendField(outline.hook, `伏笔回收后引出新的追读疑问，避免本章收束过平。`),
-        },
-      })
+        })
       changed.push({ id: updated.id, chapterNo: updated.chapterNo, chapterTitle: updated.chapterTitle })
     }
 
@@ -422,8 +407,7 @@ export class RiskSuggestionService {
           ctx.latestReview?.suggestions ? `本次自检建议：${ctx.latestReview.suggestions}` : '',
         ].filter(Boolean).join('\n')
 
-    const entry = await prisma.knowledgeEntry.create({
-      data: {
+    const entry = await knowledgeEntryRepository.create({
         projectId: ctx.project.id,
         scope: 'project',
         category: isForeshadowing ? 'FORESHADOWING_PLAN' : 'QUALITY_RULE',
@@ -432,8 +416,7 @@ export class RiskSuggestionService {
         tags: JSON.stringify(isForeshadowing ? ['伏笔', '回收计划', '长篇管理'] : ['质量', '自检', '章节生成']),
         priority: 5,
         isActive: true,
-      },
-    })
+      })
 
     return {
       suggestionId: suggestion.id,
