@@ -88,7 +88,7 @@ export default function ChapterPage() {
   const badge = STATUS_BADGE[status] || STATUS_BADGE.DRAFT
   const showRecoverReviewBtn = workflowStatus === "FAILED" && status === "CHAPTER_GENERATED"
   const showReviewBtn = workflowStatus === "CHAPTER_GENERATED"
-  const showPolishBtn = workflowStatus === "CHAPTER_REVIEWED" || workflowStatus === "CHAPTER_POLISHED"
+  const showPolishBtn = workflowStatus === "CHAPTER_REVIEWED" || workflowStatus === "CHAPTER_POLISHED" || workflowStatus === "CHAPTER_POLISHING"
   const showAcceptBtn = workflowStatus === "CHAPTER_POLISHED"
   const originalScore = typeof reviewData?.overallScore === "number" ? reviewData.overallScore : null
   const polishedScore = typeof polishedReviewData?.overallScore === "number" ? polishedReviewData.overallScore : null

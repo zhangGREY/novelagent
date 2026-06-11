@@ -5,9 +5,9 @@ import { llmConfigStore } from './LLMConfigStore'
 
 function getTimeoutMs(stage: string): number {
   const envTimeout = Number(process.env.OPENAI_TIMEOUT_MS || 0)
-  const baseTimeout = envTimeout > 0 ? envTimeout : 120_000
+  const baseTimeout = envTimeout > 0 ? envTimeout : 180_000
   if (stage && stage.includes('scene_')) {
-    return Math.max(baseTimeout, 180_000)
+    return Math.max(baseTimeout, 300_000)
   }
   return baseTimeout
 }
