@@ -4,6 +4,8 @@ import { contextBuilder } from './ContextBuilder'
 import { chapterRepository } from '../repositories/ChapterRepository'
 import { aiLogRepository } from '../repositories/AiGenerationLogRepository'
 import { projectRepository } from '../repositories/ProjectRepository'
+import { chapterVersionRepository } from '../repositories/ChapterVersionRepository'
+import { prisma } from '../lib/prisma'
 import { parseAndFixJson } from '../utils/jsonParser'
 import { logger } from '../utils/logger'
 import { AppError, ErrorCode } from '../utils/errors'
@@ -48,26 +50,30 @@ export class ChapterGenerator {
         throw new AppError(ErrorCode.LLM_JSON_PARSE_FAILED, 'AI output parse failed')
       }
       const data = parsed.parsed as any
-      const chapter = await chapterRepository.create({
-        projectId,
-        chapterNo,
-        title: data.title || ('第' + chapterNo + '章'),
-        content: data.content || '',
-        wordCount: data.wordCount || 0,
-        rawResponse: result.rawText,
-        status: 'CHAPTER_GENERATED',
+      const chapter = await prisma.$transaction(async (tx) => {
+        const created = await chapterRepository.create({
+          projectId,
+          chapterNo,
+          title: data.title || ('第' + chapterNo + '章'),
+          content: data.content || '',
+          wordCount: data.wordCount || 0,
+          rawResponse: result.rawText,
+          status: 'CHAPTER_GENERATED',
+        }, tx)
+        await chapterVersionRepository.create({
+          projectId,
+          chapterId: created.id,
+          chapterNo,
+          versionType: 'GENERATED',
+          title: created.title,
+          content: created.content,
+          changeReason: 'Chapter generated',
+          versionNo: 1,
+        }, tx)
+        await aiLogRepository.create({ projectId, stage: useV25 ? 'chapter_v25' : 'chapter', prompt, rawResponse: result.rawText, parsedResult: JSON.stringify(data), success: true, modelName: result.modelName, provider: result.provider, durationMs: result.durationMs }, tx)
+        await projectRepository.updateStatus(projectId, 'CHAPTER_GENERATED', 'CHAPTER_GENERATED', tx)
+        return created
       })
-      await chapterVersionService.createVersion({
-        projectId,
-        chapterId: chapter.id,
-        chapterNo,
-        versionType: 'GENERATED',
-        title: chapter.title,
-        content: chapter.content,
-        changeReason: 'Chapter generated',
-      })
-      await aiLogRepository.create({ projectId, stage: useV25 ? 'chapter_v25' : 'chapter', prompt, rawResponse: result.rawText, parsedResult: JSON.stringify(data), success: true, modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
-      await projectRepository.updateStatus(projectId, 'CHAPTER_GENERATED', 'CHAPTER_GENERATED')
     } catch (e) {
       if (!(e instanceof AppError)) {
         await projectRepository.updateStatus(projectId, 'FAILED')

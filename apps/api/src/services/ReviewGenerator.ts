@@ -5,6 +5,7 @@ import { reviewRepository } from '../repositories/ReviewRepository'
 import { chapterRepository } from '../repositories/ChapterRepository'
 import { aiLogRepository } from '../repositories/AiGenerationLogRepository'
 import { projectRepository } from '../repositories/ProjectRepository'
+import { prisma } from '../lib/prisma'
 import { parseAndFixJson } from '../utils/jsonParser'
 import { logger } from '../utils/logger'
 import { AppError, ErrorCode } from '../utils/errors'
@@ -89,8 +90,10 @@ export class ReviewGenerator {
         for (const key of JSON_FIELDS) {
           if (data[key]) dbData[key] = JSON.stringify(data[key])
         }
-        await reviewRepository.create(dbData)
-        await chapterRepository.update(projectId, chapterNo, { status: 'CHAPTER_REVIEWED' })
+        await prisma.$transaction(async (tx) => {
+          await reviewRepository.create(dbData, tx)
+          await chapterRepository.update(projectId, chapterNo, { status: 'CHAPTER_REVIEWED' }, tx)
+        })
       }
       await aiLogRepository.create({ projectId, stage, prompt, rawResponse: result.rawText, parsedResult: JSON.stringify(data), success: true, modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
       await projectRepository.updateStatus(projectId, 'CHAPTER_REVIEWED', 'CHAPTER_REVIEWED')

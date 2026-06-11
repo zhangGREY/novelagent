@@ -4,6 +4,8 @@ import { contextBuilder } from './ContextBuilder'
 import { chapterRepository } from '../repositories/ChapterRepository'
 import { aiLogRepository } from '../repositories/AiGenerationLogRepository'
 import { projectRepository } from '../repositories/ProjectRepository'
+import { chapterVersionRepository } from '../repositories/ChapterVersionRepository'
+import { prisma } from '../lib/prisma'
 import { parseAndFixJson } from '../utils/jsonParser'
 import { logger } from '../utils/logger'
 import { AppError, ErrorCode } from '../utils/errors'
@@ -53,15 +55,18 @@ export class PolishGenerator {
       }
       const data = parsed.parsed as any
       const polishedContent = data.polishedContent || data.content || ''
-      const chapter = await chapterRepository.update(projectId, chapterNo, { polishedContent, status: 'CHAPTER_POLISHED' })
-      await chapterVersionService.createVersion({
-        projectId,
-        chapterId: chapter.id,
-        chapterNo,
-        versionType: 'POLISHED',
-        title: chapter.title,
-        content: polishedContent,
-        changeReason: stage === 'polish_v25' ? 'Chapter polished with V2.5 knowledge context' : 'Chapter polished',
+      const chapter = await prisma.$transaction(async (tx) => {
+        const updated = await chapterRepository.update(projectId, chapterNo, { polishedContent, status: 'CHAPTER_POLISHED' }, tx)
+        await chapterVersionService.createVersion({
+          projectId,
+          chapterId: updated.id,
+          chapterNo,
+          versionType: 'POLISHED',
+          title: updated.title,
+          content: polishedContent,
+          changeReason: stage === 'polish_v25' ? 'Chapter polished with V2.5 knowledge context' : 'Chapter polished',
+        }, tx)
+        return updated
       })
       await aiLogRepository.create({ projectId, stage, prompt, rawResponse: result.rawText, parsedResult: JSON.stringify(data), success: true, modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
       await projectRepository.updateStatus(projectId, 'CHAPTER_POLISHED', 'CHAPTER_POLISHED')

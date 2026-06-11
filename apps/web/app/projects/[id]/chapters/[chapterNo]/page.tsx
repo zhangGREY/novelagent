@@ -213,9 +213,52 @@ export default function ChapterPage() {
           </section>
         )}
 
+        {(reviewData || polishedReviewData) && (
+          <section className="space-y-4 rounded-lg border border-slate-700 bg-slate-800/50 p-5">
+            <h2 className="text-lg font-semibold text-slate-100">自检维度对比</h2>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {REVIEW_DIMENSIONS.map((dim) => {
+                const rawOriginal = reviewData?.checks?.[dim.key] ?? (reviewData as Record<string, unknown> | null)?.[dim.key]
+                const originalValue = typeof rawOriginal === "object" && rawOriginal !== null ? rawOriginal as Record<string, unknown> : null
+                const originalScore = originalValue ? originalValue.score : rawOriginal
+
+                const rawPolished = polishedReviewData?.checks?.[dim.key] ?? (polishedReviewData as Record<string, unknown> | null)?.[dim.key]
+                const polishedValue = typeof rawPolished === "object" && rawPolished !== null ? rawPolished as Record<string, unknown> : null
+                const polishedScore = polishedValue ? polishedValue.score : rawPolished
+
+                const hasOriginal = originalScore !== undefined && originalScore !== null
+                const hasPolished = polishedScore !== undefined && polishedScore !== null
+                const delta = hasOriginal && hasPolished ? Number(polishedScore) - Number(originalScore) : null
+
+                return (
+                  <div key={dim.key} className="rounded-lg bg-slate-700/50 p-3">
+                    <div className="mb-1 text-xs text-slate-400">{dim.label}</div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-lg font-semibold text-amber-300">{String(originalScore ?? "-")}</span>
+                      <span className="text-xs text-slate-500">→</span>
+                      <span className="text-lg font-semibold text-emerald-300">{String(polishedScore ?? "-")}</span>
+                      {delta !== null && (
+                        <span className={"ml-auto text-xs font-medium " + (delta >= 0 ? "text-emerald-400" : "text-red-400")}>
+                          {delta > 0 ? "+" : ""}{delta}
+                        </span>
+                      )}
+                    </div>
+                    {polishedValue && polishedValue.problem != null && (
+                      <div className="mt-1 text-xs text-slate-500">{String(polishedValue.problem)}</div>
+                    )}
+                    {polishedValue && polishedValue.suggestion != null && (
+                      <div className="mt-1 text-xs text-emerald-300">{String(polishedValue.suggestion)}</div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </section>
+        )}
+
         {reviewData && (
           <section className="space-y-4 rounded-lg border border-slate-700 bg-slate-800/50 p-5">
-            <h2 className="text-lg font-semibold text-amber-300">自检结果{reviewData.overallScore ? " " + reviewData.overallScore + "/100" : ""}</h2>
+            <h2 className="text-lg font-semibold text-amber-300">原文自检结果{reviewData.overallScore ? " " + reviewData.overallScore + "/100" : ""}</h2>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {REVIEW_DIMENSIONS.map((dim) => {
                 const rawValue = reviewData.checks?.[dim.key] ?? (reviewData as Record<string, unknown>)[dim.key]

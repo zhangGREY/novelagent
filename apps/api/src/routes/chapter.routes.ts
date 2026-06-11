@@ -3,7 +3,7 @@ import { orchestrator } from '../services/NovelOrchestrator'
 import { chapterRepository } from '../repositories/ChapterRepository'
 import { reviewRepository } from '../repositories/ReviewRepository'
 import { reviewGenerator } from '../services/ReviewGenerator'
-import { prisma } from '../lib/prisma'
+import { aiLogRepository } from '../repositories/AiGenerationLogRepository'
 import { projectIdParam, chapterNoParam, parseIntParam } from '../utils/routeSchemas'
 import { parsePagination } from '../utils/pagination'
 
@@ -19,6 +19,21 @@ function parseJson(value: any, fallback: any = null) {
 
 function toReviewDto(review: any) {
   if (!review) return null
+  // If review already has a checks object (from parsedResult), use it directly
+  if (review.checks && typeof review.checks === 'object') {
+    return {
+      id: review.id || null,
+      chapterId: review.chapterId,
+      overallScore: review.overallScore,
+      checks: review.checks,
+      problems: Array.isArray(review.problems) ? review.problems : parseJson(review.problems, []),
+      suggestions: Array.isArray(review.suggestions) ? review.suggestions : parseJson(review.suggestions, []),
+      rewriteFocus: Array.isArray(review.rewriteFocus) ? review.rewriteFocus : parseJson(review.rewriteFocus, []),
+      reviewTarget: review.reviewTarget || 'original',
+      createdAt: review.createdAt?.toISOString?.() || review.createdAt,
+    }
+  }
+  // DB shape: individual columns with JSON strings
   return {
     id: review.id,
     chapterId: review.chapterId,
@@ -36,7 +51,7 @@ function toReviewDto(review: any) {
     problems: parseJson(review.problems, []),
     suggestions: parseJson(review.suggestions, []),
     rewriteFocus: parseJson(review.rewriteFocus, []),
-    reviewTarget: 'original',
+    reviewTarget: review.reviewTarget || 'original',
     createdAt: review.createdAt?.toISOString?.() || review.createdAt,
   }
 }
@@ -79,16 +94,8 @@ export async function chapterRoutes(server: FastifyInstance) {
     const no = parseIntParam(chapterNo, 'chapterNo')
     const chapter = await chapterRepository.findByProjectAndNo(id, no)
     const originalReview = chapter ? await reviewRepository.findByChapterId(chapter.id) : null
-    const polishedLogs = await prisma.aiGenerationLog.findMany({
-      where: {
-        projectId: id,
-        stage: { in: ['review_polished', 'review_polished_v25'] },
-        success: true,
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 20,
-    })
-    const polishedReview = polishedLogs
+    const polishedLogs = await aiLogRepository.findPolishedReviewLogs(id)
+    const polishedParsed = polishedLogs
       .map((log) => parseJson(log.parsedResult))
       .find((data) => data && Number(data.chapterNo) === no && data.reviewTarget === 'polished') || null
     return {
@@ -96,7 +103,11 @@ export async function chapterRoutes(server: FastifyInstance) {
       data: {
         chapterNo: no,
         originalReview: toReviewDto(originalReview),
-        polishedReview,
+        polishedReview: polishedParsed ? toReviewDto({
+          ...polishedParsed,
+          id: polishedParsed.id || 'polished',
+          chapterId: polishedParsed.chapterId || chapter?.id,
+        }) : null,
       },
     }
   })

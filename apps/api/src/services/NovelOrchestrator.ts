@@ -196,16 +196,18 @@ export class NovelOrchestrator {
  async useOriginalAsFinal(projectId: string, chapterNo: number) {
    const chapter = await chapterRepository.findByProjectAndNo(projectId, chapterNo)
    if (!chapter?.content) throw new AppError(ErrorCode.VALIDATION_ERROR, 'No original content, cannot switch final draft')
-   await chapterRepository.update(projectId, chapterNo, { finalContent: chapter.content, status: 'FINAL' })
-   await chapterVersionService.createVersion({
-     projectId,
-     chapterId: chapter.id,
-     chapterNo,
-     versionType: 'RESTORED',
-     title: chapter.title,
-     content: chapter.content,
-     changeReason: 'Switched to original as final because polished review scored lower',
-     source: 'use_original_final',
+   await prisma.$transaction(async (tx) => {
+     await chapterRepository.update(projectId, chapterNo, { finalContent: chapter.content, status: 'FINAL' }, tx)
+     await chapterVersionService.createVersion({
+       projectId,
+       chapterId: chapter.id,
+       chapterNo,
+       versionType: 'RESTORED',
+       title: chapter.title,
+       content: chapter.content,
+       changeReason: 'Switched to original as final because polished review scored lower',
+       source: 'use_original_final',
+     }, tx)
    })
    return chapterRepository.findByProjectAndNo(projectId, chapterNo)
  }
