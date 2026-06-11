@@ -125,17 +125,17 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
       await load()
       return
     }
-    if (action === 'polish' && !['CHAPTER_REVIEWED', 'CHAPTER_POLISHED'].includes(currentProjectStatus)) {
-      setError(currentProjectStatus === 'CHAPTER_POLISHED' ? '本章已经完成润色，请继续接受优化版。' : '当前状态不能润色，请先完成自检。')
+    if (action === 'polish' && !['CHAPTER_REVIEWED', 'CHAPTER_POLISHED', 'CHAPTER_POLISHING'].includes(currentProjectStatus)) {
+      setError(currentProjectStatus === 'CHAPTER_POLISHED' ? '本章已经完成润色，请继续接受优化版。' : currentProjectStatus === 'CHAPTER_POLISHING' ? '润色正在进行中，请稍候。' : '当前状态不能润色，请先完成自检。')
       await load()
       return
     }
     if (action === 'accept' && currentProjectStatus !== 'CHAPTER_POLISHED') {
-      setError(currentProjectStatus === 'READY_FOR_NEXT_CHAPTER' ? '本章已经接受完成，可以生成下一章。' : '当前状态不能接受，请先完成润色。')
+      setError(currentProjectStatus === 'READY_FOR_NEXT_CHAPTER' ? '本章已经接受完成，可以生成下一章。' : currentProjectStatus === 'CHAPTER_POLISHING' ? '润色尚未完成，请等待润色结束后再接受。' : '当前状态不能接受，请先完成润色。')
       await load()
       return
     }
-    if (action === 'accept-original' && !['CHAPTER_REVIEWED', 'CHAPTER_POLISHED'].includes(currentProjectStatus)) {
+    if (action === 'accept-original' && !['CHAPTER_REVIEWED', 'CHAPTER_POLISHED', 'CHAPTER_POLISHING'].includes(currentProjectStatus)) {
       setError('当前状态不能接受原文，请先生成并自检章节。')
       await load()
       return

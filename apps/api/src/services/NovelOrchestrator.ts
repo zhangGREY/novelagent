@@ -115,7 +115,7 @@ export class NovelOrchestrator {
     try {
     const project = await projectRepository.findById(projectId)
     if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
-    ProjectStateGuard.assertProjectInStatus(project, ['CHAPTER_REVIEWED', 'CHAPTER_POLISHED'], 'polishChapter')
+    ProjectStateGuard.assertProjectInStatus(project, ['CHAPTER_REVIEWED', 'CHAPTER_POLISHED', 'CHAPTER_POLISHING'], 'polishChapter')
     try { return await polishGenerator.generate(projectId, chapterNo) } catch (e) { await this.preserveRecoverableStatus(projectId); throw e }
     } finally { projectLock.release(projectId) }
   }
@@ -189,7 +189,7 @@ export class NovelOrchestrator {
    try {
    const project = await projectRepository.findById(projectId)
    if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
-   ProjectStateGuard.assertProjectInStatus(project, ['CHAPTER_REVIEWED', 'CHAPTER_POLISHED'], 'acceptOriginalChapter')
+   ProjectStateGuard.assertProjectInStatus(project, ['CHAPTER_REVIEWED', 'CHAPTER_POLISHED', 'CHAPTER_POLISHING'], 'acceptOriginalChapter')
    const chapter = await chapterRepository.findByProjectAndNo(projectId, chapterNo)
    if (!chapter?.content) throw new AppError(ErrorCode.VALIDATION_ERROR, 'No original content, cannot accept directly')
    await chapterRepository.update(projectId, chapterNo, { finalContent: chapter.content, status: 'FINAL' })
