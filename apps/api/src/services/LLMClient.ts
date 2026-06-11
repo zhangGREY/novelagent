@@ -3,6 +3,35 @@ import { LLMGenerateInput, LLMGenerateOutput } from '@novel-agent/shared'
 import { withRetry } from '../utils/retry'
 import { llmConfigStore } from './LLMConfigStore'
 
+function getTimeoutMs(stage: string): number {
+  const envTimeout = Number(process.env.OPENAI_TIMEOUT_MS || 0)
+  const baseTimeout = envTimeout > 0 ? envTimeout : 120_000
+  if (stage && stage.includes('scene_')) {
+    return Math.max(baseTimeout, 180_000)
+  }
+  return baseTimeout
+}
+
+function isRetryableError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false
+  const msg = error.message.toLowerCase()
+  return (
+    msg.includes('timeout') ||
+    msg.includes('timed out') ||
+    msg.includes('econnreset') ||
+    msg.includes('enotfound') ||
+    msg.includes('econnrefused') ||
+    msg.includes('aborted') ||
+    msg.includes('network') ||
+    msg.includes('5') ||
+    msg.includes('429') ||
+    msg.includes('500') ||
+    msg.includes('502') ||
+    msg.includes('503') ||
+    msg.includes('504')
+  )
+}
+
 function extractChapterNo(prompt: string, fallback = 1) {
   const patterns = [/第\s*(\d+)\s*章/, /chapterNo["']?\s*[:=]\s*["']?(\d+)/i, /"chapterNo"\s*:\s*(\d+)/]
   for (const pattern of patterns) {
@@ -341,7 +370,8 @@ class LLMClient {
     if (!apiKey) throw new Error('OPENAI_API_KEY is not set')
 
     const controller = new AbortController()
-    const timeoutId = setTimeout(() => controller.abort(), 120_000)
+    const timeoutMs = getTimeoutMs(input.stage)
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
 
     try {
       const response = await fetch(baseUrl + '/chat/completions', {
@@ -355,7 +385,7 @@ class LLMClient {
       return { rawText: data.choices?.[0]?.message?.content || '', modelName: model, provider: 'openai', durationMs: Date.now() - startTime }
     } catch (error: unknown) {
       if (error instanceof Error && error.name === 'AbortError') {
-        throw new Error('LLM request timed out after 120000ms')
+        throw new Error('LLM request timed out after ' + timeoutMs + 'ms')
       }
       throw error
     } finally {

@@ -49,6 +49,8 @@ import type {
   ExperienceRuleFilters,
   SceneLoopOptions,
   CreateSnapshotInput,
+  PostProcessResult,
+  SceneDetail,
 } from './api-types'
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api'
@@ -59,25 +61,38 @@ interface ApiEnvelope {
   error?: { message?: string }
 }
 
-export async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
+export async function apiFetch<T>(path: string, options?: RequestInit & { timeoutMs?: number }): Promise<T> {
   const headers = new Headers(options?.headers)
   if (options?.body !== undefined && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
-  const res = await fetch(API_BASE + path, {
-    ...options,
-    headers,
-  })
-  const text = await res.text()
-  let data: ApiEnvelope
+  const controller = new AbortController()
+  const timeout = options?.timeoutMs || 300_000 // default 5 minutes
+  const timer = setTimeout(() => controller.abort(), timeout)
   try {
-    data = text ? JSON.parse(text) : {}
-  } catch {
-    throw new Error('API 返回非 JSON 响应，请检查服务地址：' + API_BASE + path)
+    const res = await fetch(API_BASE + path, {
+      ...options,
+      headers,
+      signal: controller.signal,
+    })
+    clearTimeout(timer)
+    const text = await res.text()
+    let data: ApiEnvelope
+    try {
+      data = text ? JSON.parse(text) : {}
+    } catch {
+      throw new Error('API 返回非 JSON 响应，请检查服务地址：' + API_BASE + path)
+    }
+    if (!res.ok) throw new Error(data.error?.message || 'API 请求失败：HTTP ' + res.status)
+    if (!data.success) throw new Error(data.error?.message || 'API Error')
+    return data.data as T
+  } catch (e: unknown) {
+    clearTimeout(timer)
+    if (e instanceof Error && e.name === 'AbortError') {
+      throw new Error('请求超时，请稍后刷新页面查看最新进度')
+    }
+    throw e
   }
-  if (!res.ok) throw new Error(data.error?.message || 'API 请求失败：HTTP ' + res.status)
-  if (!data.success) throw new Error(data.error?.message || 'API Error')
-  return data.data as T
 }
 
 export const api = {
@@ -103,9 +118,11 @@ export const api = {
   reviewPolishedChapter: (id: string, chapterNo: number) =>
     apiFetch<{ review?: ReviewData }>('/projects/' + id + '/chapters/' + chapterNo + '/review-polished', { method: 'POST' }),
   useOriginalFinal: (id: string, chapterNo: number) =>
-    apiFetch<Record<string, unknown>>('/projects/' + id + '/chapters/' + chapterNo + '/use-original-final', { method: 'POST' }),
+    apiFetch<PostProcessResult>('/projects/' + id + '/chapters/' + chapterNo + '/use-original-final', { method: 'POST' }),
+  acceptOriginalChapter: (id: string, chapterNo: number) =>
+    apiFetch<PostProcessResult>('/projects/' + id + '/chapters/' + chapterNo + '/accept-original', { method: 'POST' }),
   repolishHistorical: (id: string, chapterNo: number) =>
-    apiFetch<Record<string, unknown>>('/projects/' + id + '/chapters/' + chapterNo + '/repolish-historical', { method: 'POST' }),
+    apiFetch<PostProcessResult>('/projects/' + id + '/chapters/' + chapterNo + '/repolish-historical', { method: 'POST' }),
   extendOutlines: (id: string, input?: { startChapterNo?: number; count?: number }) =>
     apiFetch<OutlineDto[]>('/projects/' + id + '/outlines/extend', { method: 'POST', body: JSON.stringify(input || { count: 30 }) }),
   // V1.5 continuation APIs
@@ -224,7 +241,7 @@ export const api = {
     apiFetch<SceneDraft>('/projects/' + id + '/chapters/' + chapterNo + '/scenes/' + sceneNo + '/generate', { method: 'POST' }),
   getSceneDrafts: (id: string, chapterNo: number) => apiFetch<SceneDraft[]>('/projects/' + id + '/chapters/' + chapterNo + '/scenes/drafts'),
   getSceneDetail: (id: string, chapterNo: number, sceneNo: number) =>
-    apiFetch<Record<string, unknown>>('/projects/' + id + '/chapters/' + chapterNo + '/scenes/' + sceneNo),
+    apiFetch<SceneDetail>('/projects/' + id + '/chapters/' + chapterNo + '/scenes/' + sceneNo),
   validateScene: (id: string, chapterNo: number, sceneNo: number) =>
     apiFetch<Record<string, unknown>>('/projects/' + id + '/chapters/' + chapterNo + '/scenes/' + sceneNo + '/validate', { method: 'POST' }),
   repairScene: (id: string, chapterNo: number, sceneNo: number) =>

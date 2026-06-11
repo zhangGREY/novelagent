@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { apiFetch } from "@/lib/api"
+import { getErrorMessage } from "@/lib/utils"
 
 const OUTLINE_FIELDS = [
   { key: "chapterTitle", label: "章节标题", type: "text" },
@@ -49,7 +50,7 @@ export default function OutlinePage() {
   const [generating, setGenerating] = useState("")
   const [error, setError] = useState("")
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [editForm, setEditForm] = useState<Record<string, any>>({})
+  const [editForm, setEditForm] = useState<Record<string, string | number>>({})
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["key"]>("all")
   const [openStages, setOpenStages] = useState<Record<number, boolean>>({ 1: true })
 
@@ -67,8 +68,8 @@ export default function OutlinePage() {
       setCharacters((cData as any[]) || [])
       setOutlines((oData as any[]) || [])
       setChapters((chData as any[]) || [])
-    } catch (e: any) {
-      setError(e.message || "加载失败")
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, "加载失败"))
     } finally {
       setLoading(false)
     }
@@ -114,8 +115,8 @@ export default function OutlinePage() {
     try {
       await apiFetch("/projects/" + id + "/" + stage + "/generate", { method: "POST" })
       await load()
-    } catch (e: any) {
-      setError(e.message || label + "失败")
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, label + "失败"))
     } finally {
       setGenerating("")
     }
@@ -132,8 +133,8 @@ export default function OutlinePage() {
       })
       setOpenStages((prev) => ({ ...prev, [startChapterNo]: true }))
       await load()
-    } catch (e: any) {
-      setError(e.message || "扩展大纲失败")
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, "扩展大纲失败"))
     } finally {
       setGenerating("")
     }
@@ -150,8 +151,8 @@ export default function OutlinePage() {
         body: JSON.stringify({ chapterNo: Number(nextOutline.chapterNo) }),
       })
       if (data) router.push("/projects/" + id + "/chapters/" + Number(nextOutline.chapterNo))
-    } catch (e: any) {
-      setError(e.message || "生成章节失败")
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, "生成章节失败"))
     } finally {
       setGenerating("")
     }
@@ -159,7 +160,7 @@ export default function OutlinePage() {
 
   const startEdit = (outline: any) => {
     setEditingId(outline.id)
-    const form: Record<string, any> = {}
+    const form: Record<string, string | number> = {}
     OUTLINE_FIELDS.forEach((field) => { form[field.key] = outline[field.key] ?? "" })
     setEditForm(form)
   }
@@ -173,8 +174,8 @@ export default function OutlinePage() {
       setEditingId(null)
       setEditForm({})
       await load()
-    } catch (e: any) {
-      setError(e.message || "保存失败")
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, "保存失败"))
     }
   }
 

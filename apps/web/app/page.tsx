@@ -2,13 +2,17 @@
 
 import type { FormEvent } from "react"
 import { useState } from "react"
+import { useRouter } from "next/navigation"
+import Link from "next/link"
 import { api } from "@/lib/api"
+import { getErrorMessage } from "@/lib/utils"
 
 const GENRES = ["玄幻", "仙侠", "都市", "科幻", "悬疑", "历史", "末世", "自定义"]
 const STYLES = ["热血爽文", "权谋成长", "黑暗复仇", "轻松搞笑", "群像史诗", "自定义"]
 const LENGTHS = ["短篇", "中篇", "长篇", "系列文"]
 
 export default function HomePage() {
+  const router = useRouter()
   const [title, setTitle] = useState("")
   const [genre, setGenre] = useState("玄幻")
   const [customGenre, setCustomGenre] = useState("")
@@ -47,9 +51,9 @@ export default function HomePage() {
         lengthType,
         userSeedPrompt: seed.trim() || undefined,
       })
-      window.location.href = `/projects/${project.id}`
-    } catch (e: any) {
-      setError(e.message || "创建项目失败")
+      router.push('/projects/' + project.id)
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, "创建项目失败"))
     } finally {
       setLoading(false)
     }
@@ -62,9 +66,9 @@ export default function HomePage() {
           <h1 className="text-3xl font-bold">小说主创 Agent</h1>
           <p className="text-sm text-slate-400">填写项目名称，选择题材和风格后进入创作工作台。</p>
           <div className="flex justify-center gap-4 pt-2">
-            <a href="/projects" className="text-sm text-slate-400 hover:text-slate-200">查看已有项目</a>
-            <a href="/settings" className="text-sm text-slate-400 hover:text-slate-200">配置大模型</a>
-            <a href="/knowledge" className="text-sm text-slate-400 hover:text-slate-200">知识库</a>
+            <Link href="/projects" className="text-sm text-slate-400 hover:text-slate-200">查看已有项目</Link>
+            <Link href="/settings" className="text-sm text-slate-400 hover:text-slate-200">配置大模型</Link>
+            <Link href="/knowledge" className="text-sm text-slate-400 hover:text-slate-200">知识库</Link>
           </div>
         </header>
 

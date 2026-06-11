@@ -1,54 +1,9 @@
 "use client"
 
+import { Card, Metric, Empty } from "@/components/common/Card"
+import { asArray } from "@/lib/utils"
 import type { DashboardDto, ChapterSummary, StoryEvent, CharacterState, TemporalState } from "@/lib/api-types"
 import { api } from "@/lib/api"
-
-function Card(props: { title: string; desc?: string; children: React.ReactNode; action?: React.ReactNode }) {
-  return (
-    <section className="rounded-lg border border-slate-800 bg-slate-950/70 p-5">
-      <div className="mb-4 flex items-start justify-between gap-4">
-        <div>
-          <h2 className="text-base font-semibold text-slate-100">{props.title}</h2>
-          {props.desc && <p className="mt-1 text-sm leading-6 text-slate-400">{props.desc}</p>}
-        </div>
-        {props.action}
-      </div>
-      {props.children}
-    </section>
-  )
-}
-
-function Metric(props: { label: string; value: string | number; hint?: string }) {
-  return (
-    <div className="rounded-md border border-slate-800 bg-slate-900/70 p-3">
-      <div className="text-xs text-slate-500">{props.label}</div>
-      <div className="mt-1 text-xl font-semibold text-slate-100">{props.value}</div>
-      {props.hint && <div className="mt-1 text-xs leading-5 text-slate-500">{props.hint}</div>}
-    </div>
-  )
-}
-
-function Empty(props: { text: string; action?: React.ReactNode }) {
-  return (
-    <div className="rounded-md border border-slate-800 bg-slate-900/60 p-4 text-sm text-slate-400">
-      {props.text}
-      {props.action && <div className="mt-3">{props.action}</div>}
-    </div>
-  )
-}
-
-function asArray<T = unknown>(value: unknown): T[] {
-  if (Array.isArray(value)) return value as T[]
-  if (typeof value === "string") {
-    try {
-      const parsed = JSON.parse(value)
-      return Array.isArray(parsed) ? parsed : []
-    } catch {
-      return []
-    }
-  }
-  return []
-}
 
 export function MemoryPanel({ dashboard, summaries, events, characterStates, temporalState, projectId }: { dashboard: DashboardDto; summaries: ChapterSummary[]; events: StoryEvent[]; characterStates: CharacterState[]; temporalState: TemporalState | null; projectId: string }) {
   return (

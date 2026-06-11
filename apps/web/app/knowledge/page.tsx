@@ -1,8 +1,9 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { api } from "@/lib/api"
+import { getErrorMessage } from "@/lib/utils"
 
 type TabId = "knowledge" | "genreRules" | "templates" | "style" | "experience"
 
@@ -247,8 +248,8 @@ export default function KnowledgePage() {
         api.getExperienceRules(filters),
       ])
       setRows({ knowledge, genreRules, templates, style, experience })
-    } catch (err: any) {
-      setError(err.message || "加载知识库失败")
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "加载知识库失败"))
     } finally {
       setLoading(false)
     }
@@ -279,8 +280,8 @@ export default function KnowledgePage() {
     try {
       await api.seedV25Defaults()
       await load()
-    } catch (err: any) {
-      setError(err.message || "初始化默认数据失败")
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "初始化默认数据失败"))
     } finally {
       setSeeding(false)
     }
@@ -305,8 +306,8 @@ export default function KnowledgePage() {
       setEditing(null)
       setForm(toForm(tab))
       await load()
-    } catch (err: any) {
-      setError(err.message || "保存失败")
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "保存失败"))
     } finally {
       setSaving(false)
     }
@@ -322,8 +323,8 @@ export default function KnowledgePage() {
       else if (activeTab === "style") await api.deleteStyleCorpus(row.id)
       else await api.deleteExperienceRule(row.id)
       await load()
-    } catch (err: any) {
-      setError(err.message || "停用失败")
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "停用失败"))
     }
   }
 

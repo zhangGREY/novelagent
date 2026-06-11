@@ -1,7 +1,8 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, apiFetch } from '@/lib/api'
+import { parseJson, getErrorMessage } from '@/lib/utils'
 import type {
   ChapterDto,
   ProjectWithChaptersDto,
@@ -21,15 +22,6 @@ import type {
   NextChapterResult,
   PostProcessResult,
 } from '@/lib/api-types'
-
-function parseJson(raw: unknown) {
-  if (!raw) return null
-  try {
-    return typeof raw === 'string' ? JSON.parse(raw) : raw
-  } catch {
-    return null
-  }
-}
 
 export function useChapterDetail(projectId: string, chapterNo: number) {
   const [chapter, setChapter] = useState<ChapterDto | null>(null)
@@ -55,55 +47,62 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
   const [generating, setGenerating] = useState('')
   const [error, setError] = useState('')
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    setError('')
+  const loadingRef = useRef(false)
+
+  const load = useCallback(async (silent?: boolean) => {
+    if (loadingRef.current) return
+    loadingRef.current = true
+    if (!silent) {
+      setLoading(true)
+      setError('')
+    }
     try {
-      const [chapterData, logsData, projectData, reviewState] = await Promise.all([
-        apiFetch<ChapterDto>('/projects/' + projectId + '/chapters/' + chapterNo),
-        apiFetch<AiGenerationLog[]>('/projects/' + projectId + '/logs'),
-        apiFetch<ProjectWithChaptersDto>('/projects/' + projectId),
+      const [chapterData, logsData, projectData, reviewState, versionsData, evalData, plans, drafts, runs, composition] = await Promise.all([
+        apiFetch<ChapterDto>('/projects/' + projectId + '/chapters/' + chapterNo).catch((e) => { throw e }),
+        apiFetch<AiGenerationLog[]>('/projects/' + projectId + '/logs').catch(() => [] as AiGenerationLog[]),
+        apiFetch<ProjectWithChaptersDto>('/projects/' + projectId).catch((e) => { throw e }),
         api.getChapterReviewState(projectId, chapterNo).catch(() => null),
+        api.getChapterVersions(projectId, chapterNo).catch(() => [] as ChapterVersionEntry[]),
+        api.getChapterExperienceEvaluation(projectId, chapterNo).catch(() => null as ExperienceEvaluation | null),
+        api.getScenePlans(projectId, chapterNo).catch(() => [] as ScenePlan[]),
+        api.getSceneDrafts(projectId, chapterNo).catch(() => [] as SceneDraft[]),
+        api.getSceneLoopRuns(projectId, chapterNo).catch(() => [] as SceneLoopRun[]),
+        api.getSceneComposition(projectId, chapterNo).catch(() => null as ChapterComposition | null),
       ])
       setChapter(chapterData)
       setProject(projectData)
       setAllChapters(projectData?.chapters || [])
-      try { setVersions(await api.getChapterVersions(projectId, chapterNo)) } catch { setVersions([]) }
-      try { setExperienceEvaluation(await api.getChapterExperienceEvaluation(projectId, chapterNo)) } catch { setExperienceEvaluation(null) }
-      try {
-        const [plans, drafts, runs, composition] = await Promise.all([
-          api.getScenePlans(projectId, chapterNo),
-          api.getSceneDrafts(projectId, chapterNo),
-          api.getSceneLoopRuns(projectId, chapterNo),
-          api.getSceneComposition(projectId, chapterNo),
-        ])
-        setScenePlans(plans)
-        setSceneDrafts(drafts)
-        setSceneLoopRuns(runs)
-        setSceneComposition(composition)
-      } catch {
-        setScenePlans([])
-        setSceneDrafts([])
-        setSceneLoopRuns([])
-        setSceneComposition(null)
-      }
+      setVersions(versionsData)
+      setExperienceEvaluation(evalData)
+      setScenePlans(plans)
+      setSceneDrafts(drafts)
+      setSceneLoopRuns(runs)
+      setSceneComposition(composition)
 
       const logs = logsData || []
       const polishLogs = logs.filter((log) => ['polish', 'polish_v25'].includes(log.stage) && log.parsedResult)
-      const currentPolish = polishLogs.map((log) => parseJson(log.parsedResult)).find((data) => !data?.chapterNo || Number(data.chapterNo) === chapterNo)
+      const currentPolish = polishLogs.map((log) => parseJson(log.parsedResult)).find((data) => { const d = data as Record<string, unknown> | null; return !d?.chapterNo || Number(d.chapterNo) === chapterNo })
       const typedReviewState = reviewState as ChapterReviewState | null
       setReviewData(typedReviewState?.originalReview || null)
       setPolishedReviewData(typedReviewState?.polishedReview || null)
       setPolishData(currentPolish as PolishData || null)
     } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : '加载章节失败'
-      setError(message)
+      if (!silent) setError(getErrorMessage(e, '加载章节失败'))
     } finally {
-      setLoading(false)
+      loadingRef.current = false
+      if (!silent) setLoading(false)
     }
   }, [projectId, chapterNo])
 
   useEffect(() => { load() }, [load])
+
+  useEffect(() => {
+    if (generating !== 'scene-loop' && generating !== 'accept' && generating !== 'accept-original') return
+    const interval = setInterval(() => {
+      load(true).catch(() => {})
+    }, 2000)
+    return () => clearInterval(interval)
+  }, [generating, load])
 
   const handleAction = async (action: string) => {
     const currentProjectStatus = project?.status || chapter?.status || ''
@@ -115,7 +114,7 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
         await apiFetch<PostProcessResult>('/projects/' + projectId + '/chapters/' + chapterNo + '/review', { method: 'POST' })
         await load()
       } catch (e: unknown) {
-        setError(e instanceof Error ? e.message : '恢复并自检失败')
+        setError(getErrorMessage(e, '恢复并自检失败'))
       } finally {
         setGenerating('')
       }
@@ -136,6 +135,11 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
       await load()
       return
     }
+    if (action === 'accept-original' && !['CHAPTER_REVIEWED', 'CHAPTER_POLISHED'].includes(currentProjectStatus)) {
+      setError('当前状态不能接受原文，请先生成并自检章节。')
+      await load()
+      return
+    }
     setGenerating(action)
     setError('')
     try {
@@ -143,7 +147,7 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
       if (action === 'accept' && result?.pipelineResult) setPipelineResult(result.pipelineResult)
       await load()
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : '操作失败')
+      setError(getErrorMessage(e, '操作失败'))
     } finally {
       setGenerating('')
     }
@@ -158,7 +162,7 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
       setPolishedReviewData(typedResult?.review || null)
       await load()
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : '优化版复检失败')
+      setError(getErrorMessage(e, '优化版复检失败'))
     } finally {
       setGenerating('')
     }
@@ -172,7 +176,7 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
       if (result?.pipelineResult) setPipelineResult(result.pipelineResult)
       await load()
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : '后处理失败')
+      setError(getErrorMessage(e, '后处理失败'))
     } finally {
       setGenerating('')
     }
@@ -185,7 +189,7 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
       const data = await api.generateNextChapter(projectId) as NextChapterResult
       return data.chapterNo
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : '生成下一章失败')
+      setError(getErrorMessage(e, '生成下一章失败'))
       return undefined
     } finally {
       setGenerating('')
@@ -203,7 +207,7 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
       if (generated.length > 0) return generated[generated.length - 1].chapterNo
       return undefined
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : '批量生成失败')
+      setError(getErrorMessage(e, '批量生成失败'))
       return undefined
     } finally {
       setGenerating('')
@@ -216,7 +220,7 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
     try {
       setExperienceEvaluation(await api.evaluateChapterExperience(projectId, chapterNo))
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : '经验评分失败')
+      setError(getErrorMessage(e, '经验评分失败'))
     } finally {
       setGenerating('')
     }
@@ -229,7 +233,7 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
       await api.generateSceneLoop(projectId, chapterNo, { forceReplan: scenePlans.length === 0, autoCompose: true })
       await load()
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : '场景级生成失败')
+      setError(getErrorMessage(e, '场景级生成失败'))
     } finally {
       setGenerating('')
     }
@@ -242,7 +246,7 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
       setScenePlans(await api.planScenes(projectId, chapterNo, true))
       await load()
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : '场景规划失败')
+      setError(getErrorMessage(e, '场景规划失败'))
     } finally {
       setGenerating('')
     }
@@ -265,7 +269,7 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
       await load()
       await loadSceneDetail(sceneNo)
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : '场景操作失败')
+      setError(getErrorMessage(e, '场景操作失败'))
     } finally {
       setGenerating('')
     }
@@ -278,7 +282,7 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
       setSceneComposition(await api.composeScenes(projectId, chapterNo))
       await load()
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : '章节合成失败')
+      setError(getErrorMessage(e, '章节合成失败'))
     } finally {
       setGenerating('')
     }
@@ -290,12 +294,11 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
       setRestoreConfirm(null)
       await load()
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : '恢复版本失败')
+      setError(getErrorMessage(e, '恢复版本失败'))
     }
   }
 
   return {
-    // Data
     chapter,
     project,
     allChapters,
@@ -318,14 +321,12 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
     loading,
     generating,
     error,
-    // Setters
     setRestoreConfirm,
     setShowVersions,
     setViewMode,
     setExpandedSceneNo,
     setPipelineResult,
     setError,
-    // Actions
     load,
     handleAction,
     handleReviewPolished,

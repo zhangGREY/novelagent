@@ -1,22 +1,13 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { api } from "@/lib/api"
 import { cleanText } from "@/lib/display"
+import { getErrorMessage } from "@/lib/utils"
 import { STATUS_LABELS } from "@novel-agent/shared"
-
-interface Project {
-  id: string
-  title?: string
-  genre: string
-  style: string
-  lengthType: string
-  status: string
-  lastGeneratedChapterNo?: number
-  lastAcceptedChapterNo?: number
-  updatedAt: string
-}
+import type { ProjectDto as Project } from "@novel-agent/shared"
 
 export default function ProjectsPage() {
   const router = useRouter()
@@ -29,8 +20,8 @@ export default function ProjectsPage() {
     setError("")
     try {
       setProjects((await api.listProjects()) || [])
-    } catch (e: any) {
-      setError(e.message || "加载项目失败")
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, "加载项目失败"))
     } finally {
       setLoading(false)
     }
@@ -54,7 +45,7 @@ export default function ProjectsPage() {
           <p className="text-sm text-slate-400 mt-1">切换项目，或从最近章节继续创作。</p>
         </div>
         <div className="flex gap-2">
-          <a href="/settings" className="px-3 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg text-sm text-slate-200">配置大模型</a>
+          <Link href="/settings" className="px-3 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg text-sm text-slate-200">配置大模型</Link>
           <button onClick={() => router.push("/")} className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-sm font-medium transition">新建项目</button>
         </div>
       </header>

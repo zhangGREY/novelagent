@@ -1,37 +1,9 @@
 "use client"
 
 import Link from "next/link"
-import { STATUS_ACTION_LABELS as STATUS_LABEL } from "@novel-agent/shared"
+import { Card, Metric } from "@/components/common/Card"
+import { statusLabel } from "@/lib/utils"
 import type { DashboardDto } from "@/lib/api-types"
-
-function statusLabel(status?: string) {
-  return status ? STATUS_LABEL[status] || status : "未生成"
-}
-
-function Card(props: { title: string; desc?: string; children: React.ReactNode; action?: React.ReactNode }) {
-  return (
-    <section className="rounded-lg border border-slate-800 bg-slate-950/70 p-5">
-      <div className="mb-4 flex items-start justify-between gap-4">
-        <div>
-          <h2 className="text-base font-semibold text-slate-100">{props.title}</h2>
-          {props.desc && <p className="mt-1 text-sm leading-6 text-slate-400">{props.desc}</p>}
-        </div>
-        {props.action}
-      </div>
-      {props.children}
-    </section>
-  )
-}
-
-function Metric(props: { label: string; value: string | number; hint?: string }) {
-  return (
-    <div className="rounded-md border border-slate-800 bg-slate-900/70 p-3">
-      <div className="text-xs text-slate-500">{props.label}</div>
-      <div className="mt-1 text-xl font-semibold text-slate-100">{props.value}</div>
-      {props.hint && <div className="mt-1 text-xs leading-5 text-slate-500">{props.hint}</div>}
-    </div>
-  )
-}
 
 export function StatusPanel({ dashboard, projectId }: { dashboard: DashboardDto; projectId: string }) {
   const rows: [string, string][] = [

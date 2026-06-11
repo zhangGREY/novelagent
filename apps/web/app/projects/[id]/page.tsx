@@ -8,6 +8,8 @@ import { api, apiFetch } from "@/lib/api"
 import { cleanText } from "@/lib/display"
 import type { DashboardDto, DashboardRiskDto as DashboardRisk, NextBestAction, ProjectDto as Project } from "@novel-agent/shared"
 import { STATUS_ACTION_LABELS as STATUS_LABEL } from "@novel-agent/shared"
+import { Card, Metric } from '@/components/common/Card'
+import { formatDate, statusLabel, getErrorMessage } from '@/lib/utils'
 
 const ACTION_LABELS: Record<string, string> = {
   CONFIGURE_MODEL: "配置模型",
@@ -38,45 +40,10 @@ const DIAGNOSTIC_TABS = [
   { key: "knowledge", title: "知识建议", desc: "规则、设定、阶段目标补充", href: "knowledge" },
 ]
 
-function statusLabel(status?: string) {
-  return status ? STATUS_LABEL[status] || status : "未生成"
-}
-
-function formatDate(value?: string) {
-  if (!value) return "未记录"
-  return new Date(value).toLocaleString("zh-CN", { hour12: false })
-}
-
 function riskClass(level: DashboardRisk["level"]) {
   if (level === "danger") return "border-red-500/40 bg-red-500/10 text-red-100"
   if (level === "warning") return "border-amber-400/40 bg-amber-400/10 text-amber-100"
   return "border-sky-400/35 bg-sky-400/10 text-sky-100"
-}
-
-function Card(props: { title: string; subtitle?: string; children: ReactNode; className?: string; href?: string; action?: ReactNode }) {
-  const body = (
-    <section className={"rounded-lg border border-slate-800 bg-slate-950/70 p-5 " + (props.href ? "transition hover:border-indigo-400/70 hover:bg-slate-900/70" : "") + " " + (props.className || "")}>
-      <div className="mb-4 flex items-start justify-between gap-4">
-        <div>
-          <h2 className="text-base font-semibold text-slate-100">{props.title}</h2>
-          {props.subtitle && <p className="mt-1 text-sm leading-6 text-slate-400">{props.subtitle}</p>}
-        </div>
-        {props.action}
-      </div>
-      {props.children}
-    </section>
-  )
-  return props.href ? <Link href={props.href} className="block">{body}</Link> : body
-}
-
-function Metric(props: { label: string; value: string | number; hint?: string }) {
-  return (
-    <div className="rounded-md border border-slate-800 bg-slate-900/70 p-3">
-      <div className="text-xs text-slate-500">{props.label}</div>
-      <div className="mt-1 text-xl font-semibold text-slate-100">{props.value}</div>
-      {props.hint && <div className="mt-1 text-xs text-slate-500">{props.hint}</div>}
-    </div>
-  )
 }
 
 function StatusRow(props: { label: string; value?: string; tone?: "good" | "warn" | "bad" }) {
@@ -119,8 +86,8 @@ export default function ProjectDashboardPage() {
       const [dashboardData, projectList] = await Promise.all([api.getProjectDashboard(id), api.listProjects()])
       setDashboard(dashboardData)
       setProjects(projectList)
-    } catch (err: any) {
-      setError(err.message || "加载项目工作台失败")
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "加载项目工作台失败"))
     } finally {
       setLoading(false)
     }
@@ -140,8 +107,8 @@ export default function ProjectDashboardPage() {
         return
       }
       await load()
-    } catch (err: any) {
-      setError(err.message || label + "失败")
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, label + "失败"))
     } finally {
       setBusyAction("")
     }

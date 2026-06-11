@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { apiFetch } from "@/lib/api"
+import { getErrorMessage } from "@/lib/utils"
 
 const QUICK_CONSTRAINTS = ["不要系统流", "主角更狠一点", "节奏更快", "减少感情线", "反派更有压迫感"]
 
@@ -20,8 +21,8 @@ export default function ConceptsPage() {
     try {
       const data = await apiFetch<any[]>("/projects/" + id + "/concepts")
       setConcepts(data || [])
-    } catch (e: any) {
-      setError(e.message || "加载失败")
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, "加载失败"))
     }
     setLoading(false)
   }, [id])
@@ -33,7 +34,7 @@ export default function ConceptsPage() {
     try {
       await apiFetch("/projects/" + id + "/concepts/generate", { method: "POST" })
       await loadConcepts()
-    } catch (e: any) { setError(e.message) }
+    } catch (e: unknown) { setError(getErrorMessage(e, "生成创意方案失败")) }
     setGenerating(false)
   }
 
@@ -41,7 +42,7 @@ export default function ConceptsPage() {
     try {
       await apiFetch("/projects/" + id + "/concepts/" + conceptId + "/select", { method: "POST" })
       router.push("/projects/" + id + "/outline")
-    } catch {}
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : "选择创意方案失败") }
   }
 
   const handleAddConstraint = async (content: string) => {

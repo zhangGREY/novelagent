@@ -24,6 +24,9 @@ const SCENE_PLAN_MAX = 7
 const VALIDATION_REPAIR_THRESHOLD = 75
 const MAX_PATCHES_IN_CACHE = 30
 const PRIOR_DRAFT_EXCERPT_CHARS = 240
+const TOTAL_SCENE_LOOP_TIMEOUT_MS = 600_000
+const SCENE_GENERATE_RETRY_COUNT = 2
+const SCENE_GENERATE_RETRY_DELAYS = [2_000, 5_000]
 const FALLBACK_SCENE_PLANS = [
   { sceneNo: 1, sceneTitle: '开场压力', sceneType: 'SETUP', sceneGoal: '建立目标和压力', tensionTarget: 60, coolPointTarget: 50 },
   { sceneNo: 2, sceneTitle: '核心冲突', sceneType: 'CONFLICT', sceneGoal: '推进正面对抗', tensionTarget: 78, coolPointTarget: 70 },
@@ -43,22 +46,52 @@ function wordCount(text: string) {
 }
 
 async function generateJson(input: { projectId: string; stage: string; prompt: string; fallback: any }) {
-  const result = await llmClient.generate({ stage: input.stage, prompt: input.prompt })
-  const parsed = parseAndFixJson(result.rawText)
-  const data = parsed.success ? parsed.parsed as any : input.fallback
+  let lastError: Error | undefined
+  for (let attempt = 0; attempt <= SCENE_GENERATE_RETRY_COUNT; attempt++) {
+    try {
+      const result = await llmClient.generate({ stage: input.stage, prompt: input.prompt })
+      const parsed = parseAndFixJson(result.rawText)
+      const data = parsed.success ? parsed.parsed as any : input.fallback
+      await aiLogRepository.create({
+        projectId: input.projectId,
+        stage: input.stage,
+        prompt: input.prompt,
+        rawResponse: result.rawText,
+        parsedResult: JSON.stringify(data),
+        success: parsed.success,
+        errorMessage: parsed.success ? undefined : 'JSON parse failed; fallback used',
+        modelName: result.modelName,
+        provider: result.provider,
+        durationMs: result.durationMs,
+      })
+      return { data, rawResponse: result.rawText }
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error(String(error))
+      const isTimeout = lastError.message.toLowerCase().includes('timeout') || lastError.message.toLowerCase().includes('timed out') || lastError.message.toLowerCase().includes('aborted')
+      if (isTimeout && attempt < SCENE_GENERATE_RETRY_COUNT) {
+        const delay = SCENE_GENERATE_RETRY_DELAYS[attempt] || 5_000
+        logger.warn(`Scene generateJson timeout retry ${attempt + 1}/${SCENE_GENERATE_RETRY_COUNT}, delaying ${delay}ms: ${lastError.message}`)
+        await new Promise(resolve => setTimeout(resolve, delay))
+        continue
+      }
+      break
+    }
+  }
+
+  logger.error(`Scene generateJson failed after ${SCENE_GENERATE_RETRY_COUNT} retries, using fallback: ${lastError?.message}`)
   await aiLogRepository.create({
     projectId: input.projectId,
     stage: input.stage,
     prompt: input.prompt,
-    rawResponse: result.rawText,
-    parsedResult: JSON.stringify(data),
-    success: parsed.success,
-    errorMessage: parsed.success ? undefined : 'JSON parse failed; fallback used',
-    modelName: result.modelName,
-    provider: result.provider,
-    durationMs: result.durationMs,
+    rawResponse: '',
+    parsedResult: JSON.stringify(input.fallback),
+    success: false,
+    errorMessage: `All retries failed: ${lastError?.message}; fallback used`,
+    modelName: 'unknown',
+    provider: 'unknown',
+    durationMs: 0,
   })
-  return { data, rawResponse: result.rawText }
+  return { data: input.fallback, rawResponse: '' }
 }
 
 export class ScenePlanner {
@@ -352,47 +385,142 @@ export class ChapterComposer {
 export class ReactiveGenerationLoop {
   async generateChapterByScenes(input: { projectId: string; chapterNo: number; options?: { forceReplan?: boolean; maxRepairRounds?: number; autoCompose?: boolean } }) {
     const run = await sceneLoopRunRepository.create({ projectId: input.projectId, chapterNo: input.chapterNo } as any)
+    const startTime = Date.now()
     try {
       const plans = await scenePlanner.planChapter({ projectId: input.projectId, chapterNo: input.chapterNo, forceRegenerate: input.options?.forceReplan })
       await sceneLoopRunRepository.update(run.id, { totalScenes: plans.length })
-      for (const plan of plans) {
-        try {
-          let draft = await sceneWriter.writeScene({ projectId: input.projectId, chapterNo: input.chapterNo, scenePlanId: plan.id })
-          let validation = await sceneValidator.validateScene({ projectId: input.projectId, chapterNo: input.chapterNo, sceneDraftId: draft.id })
-          const maxRepairRounds = input.options?.maxRepairRounds ?? 2
-          let repairRound = 0
-          while (validation.needsRepair && repairRound < maxRepairRounds) {
-            draft = await sceneRepairEngine.repairScene({ projectId: input.projectId, chapterNo: input.chapterNo, sceneDraftId: draft.id, validationId: validation.id })
-            repairRound++
-            validation = await sceneValidator.validateScene({ projectId: input.projectId, chapterNo: input.chapterNo, sceneDraftId: draft.id })
+
+      // Phase 1: Parallel write all scenes
+      const draftResults = await Promise.all(
+        plans.map(async (plan) => {
+          try {
+            const draft = await sceneWriter.writeScene({ projectId: input.projectId, chapterNo: input.chapterNo, scenePlanId: plan.id })
+            return { plan, draft, success: true, error: null }
+          } catch (e) {
+            await scenePlanRepository.update(plan.id, { status: 'FAILED' })
+            logger.warn(`Scene write failed for plan ${plan.id}: ` + String(e))
+            return { plan, draft: null, success: false, error: e }
           }
-          const patch = await sceneStateUpdater.extractPatch({ projectId: input.projectId, chapterNo: input.chapterNo, sceneDraftId: draft.id })
-          await sceneStateUpdater.applyPatchToLiveState({ projectId: input.projectId, patchId: patch.id })
-          const updates: any = { completedScenes: { increment: 1 } }
-          if (repairRound > 0) updates.repairedScenes = { increment: 1 }
-          await sceneLoopRunRepository.update(run.id, updates)
-        } catch (e) {
-          await scenePlanRepository.update(plan.id, { status: 'FAILED' })
-          await sceneLoopRunRepository.update(run.id, { failedScenes: { increment: 1 } })
-          logger.warn('Scene generation failed: ' + String(e))
+        }),
+      )
+
+      // Phase 2: Parallel validate all successful drafts
+      const validationResults = await Promise.all(
+        draftResults.map(async (result) => {
+          if (!result.success || !result.draft) return result
+          try {
+            const validation = await sceneValidator.validateScene({
+              projectId: input.projectId,
+              chapterNo: input.chapterNo,
+              sceneDraftId: result.draft.id,
+            })
+            return { ...result, validation, success: true }
+          } catch (e) {
+            logger.warn(`Scene validation failed for draft ${result.draft.id}: ` + String(e))
+            return { ...result, validation: null, success: false, error: e }
+          }
+        }),
+      )
+
+      // Phase 3: Parallel repair for failed validations (maxRepairRounds per scene)
+      const maxRepairRounds = input.options?.maxRepairRounds ?? 2
+      const repairedResults = await Promise.all(
+        validationResults.map(async (result) => {
+          if (!result.success || !(result as any).validation) return result
+          let validation = (result as any).validation
+          let draft = result.draft!
+          let repairRound = 0
+          try {
+            while (validation.needsRepair && repairRound < maxRepairRounds) {
+              draft = await sceneRepairEngine.repairScene({
+                projectId: input.projectId,
+                chapterNo: input.chapterNo,
+                sceneDraftId: draft.id,
+                validationId: validation.id,
+              })
+              repairRound++
+              validation = await sceneValidator.validateScene({
+                projectId: input.projectId,
+                chapterNo: input.chapterNo,
+                sceneDraftId: draft.id,
+              })
+            }
+            return { ...result, draft, validation, repairRound, success: true }
+          } catch (e) {
+            logger.warn(`Scene repair failed for draft ${draft.id}: ` + String(e))
+            return { ...result, draft, validation, repairRound, success: false, error: e }
+          }
+        }),
+      )
+
+      // Count failures and update loop run
+      const failedResults = repairedResults.filter((r) => !r.success)
+      const successfulResults = repairedResults.filter((r) => r.success)
+      const repairedCount = successfulResults.filter((r) => (r as any).repairRound > 0).length
+
+      await sceneLoopRunRepository.update(run.id, {
+        completedScenes: successfulResults.length,
+        repairedScenes: repairedCount,
+        failedScenes: failedResults.length,
+      })
+
+      // Phase 4: Parallel extract patches for successful scenes
+      await Promise.all(
+        successfulResults.map(async (result) => {
+          if (!result.draft) return
+          try {
+            const patch = await sceneStateUpdater.extractPatch({
+              projectId: input.projectId,
+              chapterNo: input.chapterNo,
+              sceneDraftId: result.draft.id,
+            })
+            await sceneStateUpdater.applyPatchToLiveState({ projectId: input.projectId, patchId: patch.id })
+          } catch (e) {
+            logger.warn(`Scene state patch failed for draft ${result.draft.id}: ` + String(e))
+          }
+        }),
+      )
+
+      // Mark failed scenes
+      for (const result of failedResults) {
+        if (result.plan) {
+          await scenePlanRepository.update(result.plan.id, { status: 'FAILED' })
         }
       }
-      const composition = input.options?.autoCompose === false ? null : await chapterComposer.composeChapter({ projectId: input.projectId, chapterNo: input.chapterNo, loopRunId: run.id })
-      const loopRun = await sceneLoopRunRepository.findById(run.id)
-      const hasFailures = (loopRun?.failedScenes || 0) > 0
-      await sceneLoopRunRepository.update(run.id, { status: hasFailures ? 'FAILED' : 'COMPLETED', finishedAt: new Date() })
+
+      // Check total time budget
+      const elapsed = Date.now() - startTime
+      if (elapsed > TOTAL_SCENE_LOOP_TIMEOUT_MS) {
+        logger.warn(`Scene loop exceeded time budget: ${elapsed}ms > ${TOTAL_SCENE_LOOP_TIMEOUT_MS}ms`)
+      }
+
+      // Check failure rate
+      const failureRate = plans.length > 0 ? failedResults.length / plans.length : 0
+      const hasFailures = failedResults.length > 0
+      const overallFailed = failureRate > 0.5
+
+      // Compose chapter if autoCompose is enabled
+      let composition: any = null
+      if (input.options?.autoCompose !== false) {
+        composition = await chapterComposer.composeChapter({ projectId: input.projectId, chapterNo: input.chapterNo, loopRunId: run.id })
+      }
+
       const chapter = await chapterRepository.findByProjectAndNo(input.projectId, input.chapterNo)
-      const loopRunFinal = await sceneLoopRunRepository.findById(run.id)
+      await sceneLoopRunRepository.update(run.id, {
+        status: overallFailed ? 'FAILED' : hasFailures ? 'COMPLETED_WITH_FAILURES' : 'COMPLETED',
+        finishedAt: new Date(),
+      })
+
       return {
         loopRunId: run.id,
         projectId: input.projectId,
         chapterNo: input.chapterNo,
         sceneCount: plans.length,
-        repairedSceneCount: loopRunFinal?.repairedScenes || 0,
-        failedSceneCount: loopRunFinal?.failedScenes || 0,
+        repairedSceneCount: repairedCount,
+        failedSceneCount: failedResults.length,
         compositionId: composition?.id,
         chapterId: chapter?.id,
-        status: hasFailures ? 'FAILED' : 'COMPLETED',
+        status: overallFailed ? 'FAILED' : hasFailures ? 'COMPLETED_WITH_FAILURES' : 'COMPLETED',
       }
     } catch (e) {
       await sceneLoopRunRepository.update(run.id, { status: 'FAILED', errorMessage: String(e), finishedAt: new Date() })

@@ -1,4 +1,4 @@
-﻿import type { Config } from "tailwindcss"
+import type { Config } from "tailwindcss"
 
 const config: Config = {
   content: [
@@ -6,9 +6,13 @@ const config: Config = {
     "./components/**/*.{js,ts,jsx,tsx,mdx}",
   ],
   theme: {
-    extend: {},
+    extend: {
+      colors: {
+        surface: '#1e293b',
+        primary: '#6366f1',
+      },
+    },
   },
   plugins: [],
 }
 export default config
-

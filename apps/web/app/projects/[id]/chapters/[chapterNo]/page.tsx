@@ -6,6 +6,8 @@ import { useChapterDetail } from "./useChapterDetail"
 import { api } from "@/lib/api"
 import type { ChapterDto } from "@/lib/api-types"
 
+import { parseJson } from '@/lib/utils'
+
 const STATUS_BADGE: Record<string, { label: string; color: string }> = {
   DRAFT: { label: "草稿", color: "bg-slate-600/30 text-slate-300 border-slate-500/30" },
   CHAPTER_GENERATED: { label: "已生成", color: "bg-blue-600/20 text-blue-300 border-blue-500/30" },
@@ -40,14 +42,7 @@ const VERSION_LABELS: Record<string, string> = {
   RESTORED: "已恢复",
 }
 
-function parseJson(raw: unknown) {
-  if (!raw) return null
-  try {
-    return typeof raw === "string" ? JSON.parse(raw) : raw
-  } catch {
-    return null
-  }
-}
+
 
 function listFrom(value: unknown): string[] {
   const parsed = parseJson(value)
@@ -513,7 +508,12 @@ export default function ChapterPage() {
           {showRecoverReviewBtn && <button onClick={() => handleAction("review")} disabled={!!generating} className="w-full rounded-lg bg-amber-600 py-3 font-medium transition hover:bg-amber-500 disabled:bg-slate-600">{generating === "recover-review" ? "恢复并自检中..." : "恢复流程并自检本章"}</button>}
           {showReviewBtn && <button onClick={() => handleAction("review")} disabled={!!generating} className="w-full rounded-lg bg-amber-600 py-3 font-medium transition hover:bg-amber-500 disabled:bg-slate-600">{generating === "review" ? "自检中..." : "自检本章"}</button>}
           {showPolishBtn && <button onClick={() => handleAction("polish")} disabled={!!generating} className="w-full rounded-lg bg-indigo-600 py-3 font-medium transition hover:bg-indigo-500 disabled:bg-slate-600">{generating === "polish" ? "润色中..." : "润色优化"}</button>}
-          {showAcceptBtn && <button onClick={() => handleAction("accept")} disabled={!!generating} className="w-full rounded-lg bg-emerald-600 py-3 font-medium transition hover:bg-emerald-500 disabled:bg-slate-600">{generating === "accept" ? "接受中..." : "接受优化版"}</button>}
+          {showAcceptBtn && (
+            <div className="space-y-2">
+              <button onClick={() => handleAction("accept")} disabled={!!generating} className="w-full rounded-lg bg-emerald-600 py-3 font-medium transition hover:bg-emerald-500 disabled:bg-slate-600">{generating === "accept" ? "接受中..." : "接受优化版"}</button>
+              <button onClick={() => handleAction("accept-original")} disabled={!!generating} className="w-full rounded-lg bg-amber-600 py-3 font-medium transition hover:bg-amber-500 disabled:bg-slate-600">{generating === "accept-original" ? "接受中..." : "接受原文"}</button>
+            </div>
+          )}
           {chapter.content && <button onClick={handleExperienceEvaluate} disabled={!!generating} className="w-full rounded-lg bg-slate-700 py-3 font-medium transition hover:bg-slate-600 disabled:bg-slate-700">{generating === "experience" ? "经验评分中..." : "生成 V2.5 经验评分"}</button>}
           {canUseOriginalFinal && (
             <div className="rounded-lg border border-amber-700/30 bg-amber-900/20 p-4 space-y-3">

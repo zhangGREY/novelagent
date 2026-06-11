@@ -1,36 +1,9 @@
 "use client"
 
 import Link from "next/link"
+import { Card, Empty } from "@/components/common/Card"
+import { formatDate } from "@/lib/utils"
 import type { DashboardDto, StateSnapshotEntry, ChapterVersionEntry } from "@/lib/api-types"
-
-function Card(props: { title: string; desc?: string; children: React.ReactNode; action?: React.ReactNode }) {
-  return (
-    <section className="rounded-lg border border-slate-800 bg-slate-950/70 p-5">
-      <div className="mb-4 flex items-start justify-between gap-4">
-        <div>
-          <h2 className="text-base font-semibold text-slate-100">{props.title}</h2>
-          {props.desc && <p className="mt-1 text-sm leading-6 text-slate-400">{props.desc}</p>}
-        </div>
-        {props.action}
-      </div>
-      {props.children}
-    </section>
-  )
-}
-
-function Empty(props: { text: string; action?: React.ReactNode }) {
-  return (
-    <div className="rounded-md border border-slate-800 bg-slate-900/60 p-4 text-sm text-slate-400">
-      {props.text}
-      {props.action && <div className="mt-3">{props.action}</div>}
-    </div>
-  )
-}
-
-function formatDate(value?: string) {
-  if (!value) return "未记录"
-  return new Date(value).toLocaleString("zh-CN", { hour12: false })
-}
 
 export function VersionsPanel({ snapshots, versions, dashboard, projectId }: { snapshots: StateSnapshotEntry[]; versions: ChapterVersionEntry[]; dashboard: DashboardDto; projectId: string }) {
   return (

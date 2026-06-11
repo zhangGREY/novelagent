@@ -1,7 +1,9 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
+import Link from "next/link"
 import { api } from "@/lib/api"
+import { getErrorMessage } from "@/lib/utils"
 import type { LLMSettingsDto, LLMSettingsTestResult } from "@novel-agent/shared"
 
 export default function SettingsPage() {
@@ -17,12 +19,9 @@ export default function SettingsPage() {
   const [message, setMessage] = useState("")
   const [testResult, setTestResult] = useState<LLMSettingsTestResult | null>(null)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState("")
 
-  useEffect(() => {
-    loadConfig()
-  }, [])
-
-  const loadConfig = async () => {
+  const loadConfig = useCallback(async () => {
     try {
       const cfg = await api.getLLMSettings()
       setProvider(cfg.provider)
@@ -31,11 +30,13 @@ export default function SettingsPage() {
       setModel(cfg.model)
       setHasApiKey(cfg.hasApiKey)
       setApiKeyMasked(cfg.apiKeyMasked || "")
-    } catch (e) {
-      // ignore
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, "加载配置失败"))
     }
     setLoading(false)
-  }
+  }, [])
+
+  useEffect(() => { loadConfig() }, [loadConfig])
 
   const handleSave = async () => {
     setSaving(true)
@@ -47,8 +48,8 @@ export default function SettingsPage() {
       setApiKey("")
       setHasApiKey(cfg.hasApiKey)
       setApiKeyMasked(cfg.apiKeyMasked || "")
-    } catch (e) {
-      setMessage("保存失败")
+    } catch (e: unknown) {
+      setMessage(getErrorMessage(e, "保存失败"))
     }
     setSaving(false)
   }
@@ -59,8 +60,8 @@ export default function SettingsPage() {
     try {
       const result = await api.testLLMSettings({ provider, baseUrl, apiKey, model })
       setTestResult(result)
-    } catch (e) {
-      setTestResult({ success: false, error: String(e) })
+    } catch (e: unknown) {
+      setTestResult({ success: false, error: getErrorMessage(e, "连接测试失败") })
     }
     setTesting(false)
   }
@@ -80,8 +81,10 @@ export default function SettingsPage() {
           <h1 className="text-2xl font-bold">大模型配置</h1>
           <p className="text-sm text-slate-400 mt-1">保存后会用于所有项目生成，API 重启后仍然生效。</p>
         </div>
-        <a href="/projects" className="text-sm text-slate-400 hover:text-slate-200 transition">返回</a>
+        <Link href="/projects" className="text-sm text-slate-400 hover:text-slate-200 transition">返回</Link>
       </div>
+
+      {error && <div className="rounded-md border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200">{error}</div>}
 
       <div className={"rounded-xl p-4 border " + (provider === "mock" || hasApiKey ? "bg-emerald-900/20 border-emerald-700/30" : "bg-amber-900/20 border-amber-700/30")}>
         <div className="text-sm font-medium">{provider === "mock" || hasApiKey ? "模型配置可用" : "需要填写 API Key"}</div>

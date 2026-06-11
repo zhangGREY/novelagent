@@ -1,46 +1,9 @@
 "use client"
 
 import Link from "next/link"
+import { Card, Metric, Empty } from "@/components/common/Card"
+import { formatDate } from "@/lib/utils"
 import type { DashboardDto, ScenePlan, SceneLoopRun } from "@/lib/api-types"
-
-function Card(props: { title: string; desc?: string; children: React.ReactNode; action?: React.ReactNode }) {
-  return (
-    <section className="rounded-lg border border-slate-800 bg-slate-950/70 p-5">
-      <div className="mb-4 flex items-start justify-between gap-4">
-        <div>
-          <h2 className="text-base font-semibold text-slate-100">{props.title}</h2>
-          {props.desc && <p className="mt-1 text-sm leading-6 text-slate-400">{props.desc}</p>}
-        </div>
-        {props.action}
-      </div>
-      {props.children}
-    </section>
-  )
-}
-
-function Metric(props: { label: string; value: string | number; hint?: string }) {
-  return (
-    <div className="rounded-md border border-slate-800 bg-slate-900/70 p-3">
-      <div className="text-xs text-slate-500">{props.label}</div>
-      <div className="mt-1 text-xl font-semibold text-slate-100">{props.value}</div>
-      {props.hint && <div className="mt-1 text-xs leading-5 text-slate-500">{props.hint}</div>}
-    </div>
-  )
-}
-
-function Empty(props: { text: string; action?: React.ReactNode }) {
-  return (
-    <div className="rounded-md border border-slate-800 bg-slate-900/60 p-4 text-sm text-slate-400">
-      {props.text}
-      {props.action && <div className="mt-3">{props.action}</div>}
-    </div>
-  )
-}
-
-function formatDate(value?: string) {
-  if (!value) return "未记录"
-  return new Date(value).toLocaleString("zh-CN", { hour12: false })
-}
 
 export function ScenePanel({ dashboard, plans, runs, projectId }: { dashboard: DashboardDto; plans: ScenePlan[]; runs: SceneLoopRun[]; projectId: string }) {
   const chapterNo = dashboard.sceneSummary.chapterNo
