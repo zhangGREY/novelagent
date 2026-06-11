@@ -49,7 +49,7 @@ export class ReviewGenerator {
         logger.warn('ContextBuilder V2.5 review failed, falling back to base review context: ' + String(e))
         ctx = await contextBuilder.buildReviewContext(projectId, chapterNo)
       }
-      const prompt = promptService.render(template, {
+      let prompt = promptService.render(template, {
         chapterContent: ctx.chapterContent,
         currentOutline: JSON.stringify(ctx.currentOutline),
         worldSetting: JSON.stringify(ctx.worldSetting),
@@ -57,6 +57,10 @@ export class ReviewGenerator {
         constraints: ctx.constraints.map((c: any) => c.content).join('\n') || '无',
         knowledgeContext: buildKnowledgeContext(ctx),
       })
+      const chapterMeta = await chapterRepository.findByProjectAndNo(projectId, chapterNo)
+      if (chapterMeta?.generationMode === 'scene') {
+        prompt += '\n\n【场景生成章节注释】本章节由多个场景拼接而成，每个场景有独立的场景目标。自检时请同时检查：场景间过渡是否自然、各场景核心事件是否保留、场景结构是否完整（SETUP → CONFLICT → COOL_POINT/HOOK）。'
+      }
       const result = await llmClient.generate({ stage, prompt })
       const parsed = parseAndFixJson(result.rawText)
       if (!parsed.success) {

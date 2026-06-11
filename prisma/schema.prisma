@@ -160,6 +160,7 @@ model NovelChapter {
   polishedContent String?
   finalContent    String?
   status          String   @default("DRAFT")
+  generationMode  String   @default("chapter")
   wordCount       Int?
   rawResponse     String?
 
@@ -197,6 +198,7 @@ model ScenePlan {
   requiredStateChanges    String?
   relatedTemplates        String?
   relatedForeshadowing    String?
+  wordCountTarget        Int      @default(800)
   status                  String   @default("PLANNED")
   rawResponse             String?
   createdAt               DateTime @default(now())

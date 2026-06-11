@@ -19,6 +19,16 @@ import { parseAndFixJson } from '../../utils/jsonParser'
 import { AppError, ErrorCode } from '../../utils/errors'
 import { logger } from '../../utils/logger'
 
+const SCENE_PLAN_MIN = 3
+const SCENE_PLAN_MAX = 7
+const VALIDATION_REPAIR_THRESHOLD = 75
+const MAX_PATCHES_IN_CACHE = 30
+const PRIOR_DRAFT_EXCERPT_CHARS = 240
+const FALLBACK_SCENE_PLANS = [
+  { sceneNo: 1, sceneTitle: '开场压力', sceneType: 'SETUP', sceneGoal: '建立目标和压力', tensionTarget: 60, coolPointTarget: 50 },
+  { sceneNo: 2, sceneTitle: '核心冲突', sceneType: 'CONFLICT', sceneGoal: '推进正面对抗', tensionTarget: 78, coolPointTarget: 70 },
+  { sceneNo: 3, sceneTitle: '爽点钩子', sceneType: 'COOL_POINT', sceneGoal: '完成反击并留下钩子', tensionTarget: 86, coolPointTarget: 90 },
+]
 function json(value: any) {
   return value === undefined || value === null ? undefined : JSON.stringify(value)
 }
@@ -66,15 +76,11 @@ export class ScenePlanner {
       chapterContext: JSON.stringify({ ...ctx, currentOutline: outline }, null, 2),
     })
     const fallback = {
-      scenes: [
-        { sceneNo: 1, sceneTitle: '开场压力', sceneType: 'SETUP', sceneGoal: '建立目标和压力', tensionTarget: 60, coolPointTarget: 50 },
-        { sceneNo: 2, sceneTitle: '核心冲突', sceneType: 'CONFLICT', sceneGoal: '推进正面对抗', tensionTarget: 78, coolPointTarget: 70 },
-        { sceneNo: 3, sceneTitle: '爽点钩子', sceneType: 'COOL_POINT', sceneGoal: '完成反击并留下钩子', tensionTarget: 86, coolPointTarget: 90 },
-      ],
+      scenes: FALLBACK_SCENE_PLANS,
     }
     const { data, rawResponse } = await generateJson({ projectId: input.projectId, stage: 'scene_plan', prompt, fallback })
-    const scenes = Array.isArray(data.scenes) ? data.scenes.slice(0, 7) : fallback.scenes
-    const normalized = scenes.length >= 3 ? scenes : fallback.scenes
+    const scenes = Array.isArray(data.scenes) ? data.scenes.slice(0, SCENE_PLAN_MAX) : fallback.scenes
+    const normalized = scenes.length >= SCENE_PLAN_MIN ? scenes : fallback.scenes
 
     const created = []
     for (const scene of normalized) {
@@ -92,6 +98,7 @@ export class ScenePlanner {
           conflict: scene.conflict,
           tensionTarget: Number(scene.tensionTarget || 60),
           coolPointTarget: Number(scene.coolPointTarget || 60),
+          wordCountTarget: Number(scene.wordCountTarget || 800),
           hookRequirement: scene.hookRequirement,
           requiredEvents: json(scene.requiredEvents),
           requiredStateChanges: json(scene.requiredStateChanges),
@@ -125,7 +132,7 @@ export class SceneContextBuilder {
         relatedTemplates: parseJson(scenePlan.relatedTemplates, []),
         relatedForeshadowing: parseJson(scenePlan.relatedForeshadowing, []),
       },
-      previousSceneSummaries: priorDrafts.map(draft => ({ sceneNo: draft.sceneNo, excerpt: draft.content.slice(0, 240) })),
+      previousSceneSummaries: priorDrafts.map(draft => ({ sceneNo: draft.sceneNo, excerpt: [...draft.content].slice(0, PRIOR_DRAFT_EXCERPT_CHARS).join('') })),
       priorStatePatches: priorPatches,
     }
   }
@@ -137,7 +144,7 @@ export class SceneWriter {
     if (!plan) throw new AppError(ErrorCode.VALIDATION_ERROR, 'Scene plan not found', 404)
     await scenePlanRepository.update(plan.id, { status: 'GENERATING' })
     const ctx = await sceneContextBuilder.buildSceneContext({ projectId: input.projectId, chapterNo: input.chapterNo, sceneNo: plan.sceneNo })
-    const prompt = promptService.render('scene_write', { sceneContext: JSON.stringify(ctx, null, 2) })
+    const prompt = promptService.render('scene_write', { sceneContext: JSON.stringify(ctx, null, 2), wordCountTarget: plan.wordCountTarget || 800 })
     const fallback = { content: `${plan.sceneTitle}\n\n本场景围绕${plan.sceneGoal}展开，冲突逐步升级，并在结尾留下新的期待。`, usedTemplates: [], usedRules: [], wordCount: 120 }
     const { data, rawResponse } = await generateJson({ projectId: input.projectId, stage: 'scene_write', prompt, fallback })
     const content = data.content || fallback.content
@@ -168,7 +175,7 @@ export class SceneValidator {
     const fallback = { overallScore: 80, goalAchieved: true, consistencyScore: 80, characterScore: 80, conflictScore: 80, rhythmScore: 80, tensionScore: 80, hookScore: 80, problems: [], suggestions: [], needsRepair: false, repairInstructions: '' }
     const { data, rawResponse } = await generateJson({ projectId: input.projectId, stage: 'scene_validate', prompt, fallback })
     const overallScore = Number(data.overallScore || 0)
-    const needsRepair = Boolean(data.needsRepair) || overallScore < 75 || data.goalAchieved === false
+    const needsRepair = Boolean(data.needsRepair) || overallScore < VALIDATION_REPAIR_THRESHOLD || data.goalAchieved === false
     const validation = await sceneValidationRepository.create({
         projectId: input.projectId,
         chapterNo: input.chapterNo,
@@ -188,13 +195,13 @@ export class SceneValidator {
         repairInstructions: data.repairInstructions,
         rawResponse,
       })
-    await scenePlanRepository.update(draft.scenePlanId, { status: needsRepair ? 'VALIDATED' : 'VALIDATED' })
+    await scenePlanRepository.update(draft.scenePlanId, { status: needsRepair ? 'NEEDS_REPAIR' : 'VALIDATED' })
     return validation
   }
 }
 
 export class SceneRepairEngine {
-  async repairScene(input: { projectId: string; chapterNo: number; sceneDraftId: string; validationId: string; maxRounds?: number }) {
+  async repairScene(input: { projectId: string; chapterNo: number; sceneDraftId: string; validationId: string }) {
     const [draft, validation] = await Promise.all([
       sceneDraftRepository.findById(input.sceneDraftId, { scenePlan: true }),
       sceneValidationRepository.findById(input.validationId),
@@ -262,20 +269,28 @@ export class SceneStateUpdater {
     const current = cache?.cacheData || {}
     const patches = Array.isArray((current as any).scenePatches) ? (current as any).scenePatches : []
     await liveStateCacheService.updateCacheData(input.projectId, {
-      scenePatches: patches.concat([{ id: patch.id, chapterNo: patch.chapterNo, sceneNo: patch.sceneNo }]).slice(-30),
+      scenePatches: patches.concat([{ id: patch.id, chapterNo: patch.chapterNo, sceneNo: patch.sceneNo }]).slice(-MAX_PATCHES_IN_CACHE),
     })
     await sceneStatePatchRepository.updateApplied(input.patchId, true, new Date())
   }
 }
 
 export class ChapterComposer {
-  async composeChapter(input: { projectId: string; chapterNo: number; loopRunId?: string }) {
+  async composeChapter(input: { projectId: string; chapterNo: number; loopRunId?: string; forceRecompose?: boolean }) {
+    // Idempotency guard: return existing composition unless forceRecompose
+    if (!input.forceRecompose) {
+      const existing = await chapterCompositionRepository.findFirstByProjectAndChapter(input.projectId, input.chapterNo)
+      if (existing) return existing
+    }
+
     const drafts = await sceneDraftRepository.findManyByProjectAndChapter(input.projectId, input.chapterNo)
-    if (drafts.length === 0) throw new AppError(ErrorCode.VALIDATION_ERROR, 'No scene drafts to compose', 400)
+    // Filter failed scenes from composition
+    const validDrafts = drafts.filter(d => d.status !== 'FAILED')
+    if (validDrafts.length === 0) throw new AppError(ErrorCode.VALIDATION_ERROR, 'No valid scene drafts to compose (all failed)', 400)
     const prompt = promptService.render('scene_compose', {
-      compositionContext: JSON.stringify({ chapterNo: input.chapterNo, drafts: drafts.map(d => ({ sceneNo: d.sceneNo, content: d.content })) }, null, 2),
+      compositionContext: JSON.stringify({ chapterNo: input.chapterNo, drafts: validDrafts.map(d => ({ sceneNo: d.sceneNo, content: d.content })) }, null, 2),
     })
-    const fallbackContent = drafts.map(d => d.content).join('\n\n')
+    const fallbackContent = validDrafts.map(d => d.content).join('\n\n')
     const fallback = { title: `第${input.chapterNo}章`, composedContent: fallbackContent, transitionNotes: [], polishNotes: [], wordCount: wordCount(fallbackContent) }
     const { data, rawResponse } = await generateJson({ projectId: input.projectId, stage: 'scene_compose', prompt, fallback })
     const composedContent = data.composedContent || fallbackContent
@@ -283,7 +298,7 @@ export class ChapterComposer {
         projectId: input.projectId,
         chapterNo: input.chapterNo,
         loopRunId: input.loopRunId,
-        sceneDraftIds: json(drafts.map(d => d.id)) || '[]',
+        sceneDraftIds: json(validDrafts.map(d => d.id)) || '[]',
         composedContent,
         transitionNotes: json(data.transitionNotes),
         polishNotes: json(data.polishNotes),
@@ -291,7 +306,7 @@ export class ChapterComposer {
         rawResponse,
       })
 
-    // Atomically update chapter, link composition/drafts/plans, update project status
+    // Atomically update chapter, link composition/drafts/plans, update project status, create version
     const result = await prisma.$transaction(async (tx) => {
       let chapter = await chapterRepository.findByProjectAndNo(input.projectId, input.chapterNo, tx)
       if (chapter) {
@@ -318,18 +333,18 @@ export class ChapterComposer {
       await scenePlanRepository.updateManyByProjectAndChapter(input.projectId, input.chapterNo, { status: 'COMPOSED' }, tx)
       await projectRepository.updateStatus(input.projectId, 'CHAPTER_GENERATED', 'CHAPTER_GENERATED', tx)
       await projectRepository.update(input.projectId, { lastGeneratedChapterNo: input.chapterNo }, tx)
+      await chapterVersionService.createVersion({
+        projectId: input.projectId,
+        chapterId: chapter.id,
+        chapterNo: input.chapterNo,
+        versionType: 'GENERATED',
+        title: chapter.title,
+        content: chapter.content,
+        changeReason: 'Chapter composed from V3.0 scenes',
+      }, tx)
       return chapter
     })
 
-    await chapterVersionService.createVersion({
-      projectId: input.projectId,
-      chapterId: result.id,
-      chapterNo: input.chapterNo,
-      versionType: 'GENERATED',
-      title: result.title,
-      content: result.content,
-      changeReason: 'Chapter composed from V3.0 scenes',
-    })
     return chapterCompositionRepository.findById(composition.id)
   }
 }
@@ -340,39 +355,44 @@ export class ReactiveGenerationLoop {
     try {
       const plans = await scenePlanner.planChapter({ projectId: input.projectId, chapterNo: input.chapterNo, forceRegenerate: input.options?.forceReplan })
       await sceneLoopRunRepository.update(run.id, { totalScenes: plans.length })
-      let repairedScenes = 0
-      let failedScenes = 0
       for (const plan of plans) {
         try {
           let draft = await sceneWriter.writeScene({ projectId: input.projectId, chapterNo: input.chapterNo, scenePlanId: plan.id })
           let validation = await sceneValidator.validateScene({ projectId: input.projectId, chapterNo: input.chapterNo, sceneDraftId: draft.id })
-          if (validation.needsRepair && (input.options?.maxRepairRounds ?? 2) > 0) {
-            draft = await sceneRepairEngine.repairScene({ projectId: input.projectId, chapterNo: input.chapterNo, sceneDraftId: draft.id, validationId: validation.id, maxRounds: input.options?.maxRepairRounds })
-            repairedScenes++
+          const maxRepairRounds = input.options?.maxRepairRounds ?? 2
+          let repairRound = 0
+          while (validation.needsRepair && repairRound < maxRepairRounds) {
+            draft = await sceneRepairEngine.repairScene({ projectId: input.projectId, chapterNo: input.chapterNo, sceneDraftId: draft.id, validationId: validation.id })
+            repairRound++
             validation = await sceneValidator.validateScene({ projectId: input.projectId, chapterNo: input.chapterNo, sceneDraftId: draft.id })
           }
           const patch = await sceneStateUpdater.extractPatch({ projectId: input.projectId, chapterNo: input.chapterNo, sceneDraftId: draft.id })
           await sceneStateUpdater.applyPatchToLiveState({ projectId: input.projectId, patchId: patch.id })
-          await sceneLoopRunRepository.update(run.id, { completedScenes: { increment: 1 }, repairedScenes, failedScenes })
+          const updates: any = { completedScenes: { increment: 1 } }
+          if (repairRound > 0) updates.repairedScenes = { increment: 1 }
+          await sceneLoopRunRepository.update(run.id, updates)
         } catch (e) {
-          failedScenes++
           await scenePlanRepository.update(plan.id, { status: 'FAILED' })
+          await sceneLoopRunRepository.update(run.id, { failedScenes: { increment: 1 } })
           logger.warn('Scene generation failed: ' + String(e))
         }
       }
       const composition = input.options?.autoCompose === false ? null : await chapterComposer.composeChapter({ projectId: input.projectId, chapterNo: input.chapterNo, loopRunId: run.id })
-      await sceneLoopRunRepository.update(run.id, { status: failedScenes ? 'FAILED' : 'COMPLETED', repairedScenes, failedScenes, finishedAt: new Date() })
+      const loopRun = await sceneLoopRunRepository.findById(run.id)
+      const hasFailures = (loopRun?.failedScenes || 0) > 0
+      await sceneLoopRunRepository.update(run.id, { status: hasFailures ? 'FAILED' : 'COMPLETED', finishedAt: new Date() })
       const chapter = await chapterRepository.findByProjectAndNo(input.projectId, input.chapterNo)
+      const loopRunFinal = await sceneLoopRunRepository.findById(run.id)
       return {
         loopRunId: run.id,
         projectId: input.projectId,
         chapterNo: input.chapterNo,
         sceneCount: plans.length,
-        repairedSceneCount: repairedScenes,
-        failedSceneCount: failedScenes,
+        repairedSceneCount: loopRunFinal?.repairedScenes || 0,
+        failedSceneCount: loopRunFinal?.failedScenes || 0,
         compositionId: composition?.id,
         chapterId: chapter?.id,
-        status: failedScenes ? 'FAILED' : 'COMPLETED',
+        status: hasFailures ? 'FAILED' : 'COMPLETED',
       }
     } catch (e) {
       await sceneLoopRunRepository.update(run.id, { status: 'FAILED', errorMessage: String(e), finishedAt: new Date() })

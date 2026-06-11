@@ -86,6 +86,9 @@ export class NovelOrchestrator {
          options: { forceReplan: true, autoCompose: true },
        })
        const chapter = await chapterRepository.findByProjectAndNo(projectId, chapterNo)
+       if (chapter) {
+         await chapterRepository.update(projectId, chapterNo, { generationMode: 'scene' })
+       }
        return { chapter, sceneResult }
      }
      // For chapter 2+, use continuation context (summaries, events, character states, foreshadowing)
@@ -234,7 +237,7 @@ export class NovelOrchestrator {
    })
    return result
  }
-  async generateNextChapter(projectId: string, options: { autoReviewAndPolish?: boolean } = {}) {
+  async generateNextChapter(projectId: string, options: { autoReviewAndPolish?: boolean; mode?: 'chapter' | 'scene' } = {}) {
     projectLock.acquire(projectId, '生成下一章')
     try {
     const project = await projectRepository.findById(projectId)
@@ -246,7 +249,11 @@ export class NovelOrchestrator {
     if (!outline) throw new AppError(ErrorCode.OUTLINE_NOT_FOUND, 'No outline for chapter ' + nextChapterNo, 404)
     await projectRepository.updateStatus(projectId, 'CHAPTER_GENERATING', 'CHAPTER_GENERATING')
     try {
-      await continuationChapterGenerator.generate(projectId, nextChapterNo, outline)
+      if (options.mode === 'scene') {
+        await this.generateChapter(projectId, nextChapterNo, { mode: 'scene' })
+      } else {
+        await continuationChapterGenerator.generate(projectId, nextChapterNo, outline)
+      }
       await prisma.$transaction(async (tx) => {
         await projectRepository.updateStatus(projectId, 'CHAPTER_GENERATED', 'CHAPTER_GENERATED', tx)
         await projectRepository.update(projectId, { lastGeneratedChapterNo: nextChapterNo }, tx)
@@ -263,7 +270,7 @@ export class NovelOrchestrator {
     } finally { projectLock.release(projectId) }
   }
 
-  async batchGenerateChapters(projectId: string, count: 1 | 3 | 5, autoAcceptPolished: boolean) {
+  async batchGenerateChapters(projectId: string, count: 1 | 3 | 5, autoAcceptPolished: boolean, options: { mode?: 'chapter' | 'scene' } = {}) {
     projectLock.acquire(projectId, '批量生成章节')
     try {
     if (![1, 3, 5].includes(count)) throw new AppError(ErrorCode.VALIDATION_ERROR, 'count must be 1, 3, or 5', 400)
@@ -272,7 +279,7 @@ export class NovelOrchestrator {
     ProjectStateGuard.assertProjectInStatus(project, ['READY_FOR_NEXT_CHAPTER'], 'batchGenerateChapters')
     const generatedChapters = []
     for (let i = 0; i < count; i++) {
-      const chapter = await this.generateNextChapter(projectId, { autoReviewAndPolish: true })
+      const chapter = await this.generateNextChapter(projectId, { autoReviewAndPolish: true, mode: options.mode })
       if (!chapter) break
       if (autoAcceptPolished) { await this.acceptChapter(projectId, chapter.chapterNo) } else { break }
       generatedChapters.push(chapter)

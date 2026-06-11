@@ -255,28 +255,32 @@ function mockResponse(stage: string, prompt: string) {
           { sceneNo: 3, sceneTitle: `第${chapterNo}章-爽点反击`, sceneType: 'COOL_POINT', sceneGoal: '完成本章主要爽点并留下下一章钩子', location: '试炼场中心', characters: ['林焱', '苏瑶', '萧寒'], conflict: '主角公开反击', tensionTarget: 86, coolPointTarget: 90, hookRequirement: '龙魂提示真正敌人即将露面', requiredEvents: ['炼成新丹', '反击成功'], requiredStateChanges: ['主角声望提升'], relatedTemplates: ['升级突破模板'], relatedForeshadowing: ['真正敌人'] },
         ],
       }
-    case 'scene_write':
+    case 'scene_write': {
+      const content = `场景正文。林焱踏入丹宗试炼场，灵火沿着石纹游走，逼得围观弟子纷纷后退。他没有急着出手，而是借龙魂推演阵纹破绽，在众人质疑中稳住丹炉。对手的冷笑刚刚响起，炉中丹香已经反压全场，新的危机也在场外悄然逼近。`
       return {
-        content: `场景正文。林焱踏入丹宗试炼场，灵火沿着石纹游走，逼得围观弟子纷纷后退。他没有急着出手，而是借龙魂推演阵纹破绽，在众人质疑中稳住丹炉。对手的冷笑刚刚响起，炉中丹香已经反压全场，新的危机也在场外悄然逼近。`,
+        content,
         usedTemplates: ['打脸反击模板'],
         usedRules: ['冲突递进', '结尾钩子'],
-        wordCount: 280,
+        wordCount: content.replace(/\s+/g, '').length,
       }
-    case 'scene_validate':
+    }
+    case 'scene_validate': {
+      const isPostRepair = prompt.includes('beforeContent')
       return {
-        overallScore: 82,
-        goalAchieved: true,
-        consistencyScore: 84,
-        characterScore: 82,
-        conflictScore: 83,
+        overallScore: isPostRepair ? 82 : 68,
+        goalAchieved: isPostRepair ? true : false,
+        consistencyScore: isPostRepair ? 84 : 70,
+        characterScore: isPostRepair ? 82 : 72,
+        conflictScore: isPostRepair ? 83 : 65,
         rhythmScore: 80,
-        tensionScore: 82,
-        hookScore: 81,
-        problems: [],
-        suggestions: ['可以继续强化围观反应'],
-        needsRepair: false,
-        repairInstructions: '',
+        tensionScore: isPostRepair ? 82 : 66,
+        hookScore: isPostRepair ? 81 : 60,
+        problems: isPostRepair ? [] : ['冲突不够具体', '结尾钩子缺失'],
+        suggestions: isPostRepair ? ['可以继续强化围观反应'] : ['增加对手具体行动', '结尾补充悬念'],
+        needsRepair: !isPostRepair,
+        repairInstructions: isPostRepair ? '' : '强化冲突描写，补充章末钩子',
       }
+    }
     case 'scene_repair':
       return {
         afterContent: `修复后场景正文。林焱踏入丹宗试炼场，先观察灵火流向，再借龙魂推演阵纹破绽。对手引爆丹火陷阱时，他没有退，反而以更稳的控火手法炼成新丹，让全场质疑变成惊呼。场外，一道真正危险的视线锁定了他。`,
@@ -293,14 +297,16 @@ function mockResponse(stage: string, prompt: string) {
         relationshipChanges: [{ from: '苏瑶', to: '林焱', change: '信任加深' }],
         eventCandidates: [{ title: '试炼反击成功', importance: 4 }],
       }
-    case 'scene_compose':
+    case 'scene_compose': {
+      const composedContent = `第${chapterNo}章 丹道试炼${chapterNo}\n\n林焱踏入丹宗试炼场时，灵火已经沿着石纹游走。苏瑶低声提醒他，今日的试炼规则被人临时改过。林焱没有急着出手，而是借龙魂推演阵纹破绽。\n\n对手萧寒冷笑着引爆丹火陷阱，围观弟子一片哗然。林焱稳住丹炉，以更细的控火手法反压火势，丹香很快盖过了陷阱中的焦灼气。\n\n当新丹成形，萧寒的脸色终于变了。林焱收丹而立，龙魂却在识海中低声提醒：真正的敌人，还没有入场。`
       return {
         title: `第${chapterNo}章 丹道试炼${chapterNo}`,
-        composedContent: `第${chapterNo}章 丹道试炼${chapterNo}\n\n林焱踏入丹宗试炼场时，灵火已经沿着石纹游走。苏瑶低声提醒他，今日的试炼规则被人临时改过。林焱没有急着出手，而是借龙魂推演阵纹破绽。\n\n对手萧寒冷笑着引爆丹火陷阱，围观弟子一片哗然。林焱稳住丹炉，以更细的控火手法反压火势，丹香很快盖过了陷阱中的焦灼气。\n\n当新丹成形，萧寒的脸色终于变了。林焱收丹而立，龙魂却在识海中低声提醒：真正的敌人，还没有入场。`,
+        composedContent,
         transitionNotes: ['补充场景间过渡', '统一丹宗试炼语气'],
         polishNotes: ['保留冲突递进', '强化章末钩子'],
-        wordCount: 420,
+        wordCount: composedContent.replace(/\s+/g, '').length,
       }
+    }
     default:
       return { message: 'Mock response for ' + stage, chapterNo }
   }

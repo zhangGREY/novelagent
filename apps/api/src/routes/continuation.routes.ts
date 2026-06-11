@@ -17,13 +17,13 @@ export async function continuationRoutes(server: FastifyInstance) {
 
   server.post('/projects/:id/chapters/batch', { schema: { params: projectIdParam } }, async (request) => {
     const { id } = request.params as { id: string }
-    const body = request.body as { count?: number; autoAcceptPolished?: boolean }
+    const body = request.body as { count?: number; autoAcceptPolished?: boolean; mode?: 'chapter' | 'scene' }
     const count = (body.count || 1) as 1 | 3 | 5
     const autoAcceptPolished = body.autoAcceptPolished !== false
     if (![1, 3, 5].includes(count)) {
       throw new AppError(ErrorCode.VALIDATION_ERROR, 'count must be 1, 3, or 5', 400)
     }
-    const chapters = await orchestrator.batchGenerateChapters(id, count, autoAcceptPolished)
+    const chapters = await orchestrator.batchGenerateChapters(id, count, autoAcceptPolished, { mode: body.mode })
     return { success: true, data: chapters.map((c: any) => ({ chapterNo: c.chapterNo, status: 'FINAL' })) }
   })
 
