@@ -33,11 +33,11 @@ export default function ConceptsPage() {
   const handleGenerate = async () => {
     setGenerating(true); setError("")
     try {
-      // If concepts already exist, reset to CONCEPT_GENERATED first
+      // If concepts already exist, reset to INIT first so generateConcepts can run
       if (concepts.length > 0) {
         await apiFetch("/projects/" + id + "/reset-to-stage", {
           method: "POST",
-          body: JSON.stringify({ targetStage: "CONCEPT_GENERATED" }),
+          body: JSON.stringify({ targetStage: "INIT" }),
         })
         setConcepts([])
       }

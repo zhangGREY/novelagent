@@ -309,6 +309,7 @@ export class NovelOrchestrator {
 
     // Determine the reset action name from targetStage
     const actionMap: Record<string, string> = {
+      [ProjectStatus.INIT]: 'resetToInit',
       [ProjectStatus.CONCEPT_GENERATED]: 'resetToConceptGenerated',
       [ProjectStatus.CONCEPT_SELECTED]: 'resetToConceptSelected',
       [ProjectStatus.SETTING_GENERATED]: 'resetToSettingGenerated',
@@ -327,7 +328,13 @@ export class NovelOrchestrator {
 
     await prisma.$transaction(async (tx) => {
       // Clean up downstream data based on targetStage
-      if (targetStage === ProjectStatus.CONCEPT_GENERATED) {
+      if (targetStage === ProjectStatus.INIT) {
+        await outlineRepository.deleteByProjectId(projectId, tx)
+        await characterRepository.deleteByProjectId(projectId, tx)
+        await settingRepository.deleteByProjectId(projectId, tx)
+        await conceptRepository.deactivateByProjectId(projectId, tx)
+        await projectRepository.update(projectId, { selectedConceptId: undefined }, tx)
+      } else if (targetStage === ProjectStatus.CONCEPT_GENERATED) {
         await outlineRepository.deleteByProjectId(projectId, tx)
         await characterRepository.deleteByProjectId(projectId, tx)
         await settingRepository.deleteByProjectId(projectId, tx)
