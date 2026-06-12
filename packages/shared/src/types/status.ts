@@ -37,6 +37,11 @@ export const STATE_TRANSITIONS: Record<string, string[]> = {
   retryPostProcess: [ProjectStatus.CHAPTER_POST_PROCESSING_FAILED],
   generateNextChapter: [ProjectStatus.READY_FOR_NEXT_CHAPTER],
   batchGenerateChapters: [ProjectStatus.READY_FOR_NEXT_CHAPTER],
+  // Reset actions — allow going back to upstream stages before chapter generation
+  resetToConceptGenerated: [ProjectStatus.CONCEPT_GENERATED, ProjectStatus.CONCEPT_SELECTED, ProjectStatus.SETTING_GENERATED, ProjectStatus.CHARACTER_GENERATED, ProjectStatus.OUTLINE_GENERATED],
+  resetToConceptSelected: [ProjectStatus.CONCEPT_SELECTED, ProjectStatus.SETTING_GENERATED, ProjectStatus.CHARACTER_GENERATED, ProjectStatus.OUTLINE_GENERATED],
+  resetToSettingGenerated: [ProjectStatus.SETTING_GENERATED, ProjectStatus.CHARACTER_GENERATED, ProjectStatus.OUTLINE_GENERATED],
+  resetToCharacterGenerated: [ProjectStatus.CHARACTER_GENERATED, ProjectStatus.OUTLINE_GENERATED],
 }
 
 // Get all allowed actions from a given status

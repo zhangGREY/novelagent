@@ -1,6 +1,6 @@
 import { llmClient } from './LLMClient'
 import { promptService } from './PromptService'
-import { contextBuilder } from './ContextBuilder'
+import { contextBuilder, buildPersonalPreferencesText, resolveGenreGuidance } from './ContextBuilder'
 import { chapterRepository } from '../repositories/ChapterRepository'
 import { aiLogRepository } from '../repositories/AiGenerationLogRepository'
 import { projectRepository } from '../repositories/ProjectRepository'
@@ -26,11 +26,15 @@ export class ChapterGenerator {
       }
 
       const prompt = promptService.render('chapter', {
-        project: ctx.project ? ctx.project.genre + '/' + ctx.project.style : ctx.projectInfo,
+        genre: ctx.project ? ctx.project.genre : '',
+        style: ctx.project ? ctx.project.style : '',
+        lengthType: ctx.project ? ctx.project.lengthType : '',
         selectedConcept: JSON.stringify(ctx.selectedConcept),
-        worldSettingSummary: JSON.stringify(ctx.worldSetting)?.substring(0, 500),
-        characterSummary: JSON.stringify(ctx.characters || ctx.characterStates)?.substring(0, 500),
+        worldSetting: JSON.stringify(ctx.worldSetting),
+        characters: JSON.stringify(ctx.characters || ctx.characterStates),
         currentOutline: JSON.stringify(ctx.currentOutline),
+        personalPreferences: buildPersonalPreferencesText(ctx.project ? (ctx.project as any).preferences : null),
+        genreGuidance: resolveGenreGuidance(ctx.project ? ctx.project.genre : ''),
         constraints: (ctx.constraints || []).map((c: any) => c.content).join('\n') || '',
         chapterNo: String(chapterNo),
         knowledgeContext: JSON.stringify({

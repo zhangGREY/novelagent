@@ -1,6 +1,7 @@
 import { FastifyInstance } from 'fastify'
 import { projectService } from '../services/ProjectService'
 import { projectRepository } from '../repositories/ProjectRepository'
+import { orchestrator } from '../services/NovelOrchestrator'
 import { CreateProjectInput, UpdateProjectInput } from '@novel-agent/shared'
 import { AppError, ErrorCode } from '../utils/errors'
 import { dashboardService } from '../services/DashboardService'
@@ -120,6 +121,16 @@ export async function projectRoutes(server: FastifyInstance) {
     const { id } = request.params as { id: string }
     const body = request.body as UpdateProjectInput
     const project = await projectService.updateProject(id, body)
+    return { success: true, data: project }
+  })
+
+  server.post('/projects/:id/reset-to-stage', { schema: { params: projectIdParam } }, async (request) => {
+    const { id } = request.params as { id: string }
+    const body = request.body as { targetStage: string }
+    if (!body.targetStage) {
+      throw new AppError(ErrorCode.VALIDATION_ERROR, 'targetStage is required')
+    }
+    const project = await orchestrator.resetToStage(id, body.targetStage)
     return { success: true, data: project }
   })
 }

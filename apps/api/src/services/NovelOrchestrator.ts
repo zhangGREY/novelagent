@@ -13,6 +13,9 @@ import { foreshadowingTracker } from './ForeshadowingTracker'
 import { projectRepository } from '../repositories/ProjectRepository'
 import { chapterRepository } from '../repositories/ChapterRepository'
 import { outlineRepository } from '../repositories/OutlineRepository'
+import { conceptRepository } from '../repositories/ConceptRepository'
+import { settingRepository } from '../repositories/SettingRepository'
+import { characterRepository } from '../repositories/CharacterRepository'
 import { ProjectStateGuard } from './ProjectStateGuard'
 import { prisma } from '../lib/prisma'
 import { AppError, ErrorCode } from '../utils/errors'
@@ -23,6 +26,7 @@ import { experienceEvaluationService, tensionCurveService } from './V25Knowledge
 import { reactiveGenerationLoop } from './scene/V30SceneServices'
 import { workflowRecoveryService } from './WorkflowRecoveryService'
 import { projectLock } from '../utils/projectLock'
+import { ProjectStatus, STATE_TRANSITIONS } from '@novel-agent/shared'
 
 export class NovelOrchestrator {
   private async preserveRecoverableStatus(projectId: string, fallbackStatus = 'FAILED') {
@@ -293,6 +297,58 @@ export class NovelOrchestrator {
   async updateCharacterStates(projectId: string, chapterNo: number) { return characterStateUpdater.update(projectId, chapterNo) }
   async trackForeshadowing(projectId: string, chapterNo: number) { return foreshadowingTracker.track(projectId, chapterNo) }
 
+  async resetToStage(projectId: string, targetStage: string) {
+    const project = await projectRepository.findById(projectId)
+    if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
+
+    // Validate no chapters exist — rollback only allowed before chapter generation
+    const chapters = await chapterRepository.findByProjectId(projectId)
+    if (chapters.length > 0) {
+      throw new AppError(ErrorCode.VALIDATION_ERROR, 'Cannot reset after chapters have been generated', 400)
+    }
+
+    // Determine the reset action name from targetStage
+    const actionMap: Record<string, string> = {
+      [ProjectStatus.CONCEPT_GENERATED]: 'resetToConceptGenerated',
+      [ProjectStatus.CONCEPT_SELECTED]: 'resetToConceptSelected',
+      [ProjectStatus.SETTING_GENERATED]: 'resetToSettingGenerated',
+      [ProjectStatus.CHARACTER_GENERATED]: 'resetToCharacterGenerated',
+    }
+    const action = actionMap[targetStage]
+    if (!action) {
+      throw new AppError(ErrorCode.VALIDATION_ERROR, 'Invalid target stage: ' + targetStage, 400)
+    }
+
+    // Validate current status allows this reset via STATE_TRANSITIONS
+    const allowedStatuses = STATE_TRANSITIONS[action]
+    if (!allowedStatuses || !allowedStatuses.includes(project.status)) {
+      throw new AppError(ErrorCode.VALIDATION_ERROR, 'Cannot reset from ' + project.status + ' to ' + targetStage, 400)
+    }
+
+    await prisma.$transaction(async (tx) => {
+      // Clean up downstream data based on targetStage
+      if (targetStage === ProjectStatus.CONCEPT_GENERATED) {
+        await outlineRepository.deleteByProjectId(projectId, tx)
+        await characterRepository.deleteByProjectId(projectId, tx)
+        await settingRepository.deleteByProjectId(projectId, tx)
+        await projectRepository.update(projectId, { selectedConceptId: undefined }, tx)
+      } else if (targetStage === ProjectStatus.CONCEPT_SELECTED) {
+        await outlineRepository.deleteByProjectId(projectId, tx)
+        await characterRepository.deleteByProjectId(projectId, tx)
+        await settingRepository.deleteByProjectId(projectId, tx)
+      } else if (targetStage === ProjectStatus.SETTING_GENERATED) {
+        await outlineRepository.deleteByProjectId(projectId, tx)
+        await characterRepository.deleteByProjectId(projectId, tx)
+      } else if (targetStage === ProjectStatus.CHARACTER_GENERATED) {
+        await outlineRepository.deleteByProjectId(projectId, tx)
+      }
+
+      await projectRepository.updateStatus(projectId, targetStage, targetStage, tx)
+      logger.info('Project ' + projectId + ' reset to stage ' + targetStage)
+    })
+
+    return projectRepository.findById(projectId)
+  }
 }
 
 export const orchestrator = new NovelOrchestrator()

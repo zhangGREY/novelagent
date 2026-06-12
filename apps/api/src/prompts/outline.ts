@@ -1,32 +1,26 @@
 import { promptService } from '../services/PromptService'
 
-promptService.registerTemplate('outline', `你是商业网文长篇大纲策划。请基于项目、创意、世界观、人物卡，生成从第 {{startChapterNo}} 章开始的连续 {{count}} 章大纲。
+promptService.registerTemplate('outline', `你是商业网文大纲策划师，为长篇网文设计有节奏、有张力的大纲。
 
-项目：
-{{project}}
+【项目】题材={{genre}} 风格={{style}} 篇幅={{lengthType}}
+【创意】{{selectedConcept}}
+【世界观】{{worldSetting}}
+【人物】{{characters}}
+【个人诉求】{{personalPreferences}}
+【题材指导】{{genreGuidance}}
+【节奏指导】{{rhythmGuidance}}
+【约束】{{constraints}}
 
-已选创意：
-{{selectedConcept}}
-
-世界观：
-{{worldSetting}}
-
-人物卡：
-{{characters}}
-
-用户约束：
-{{constraints}}
-
-硬性要求：
-1. 必须返回 exactly {{count}} 条 outlines，不能少于 {{count}} 条。
-2. chapterNo 必须从 {{startChapterNo}} 开始，连续递增，不允许跳章、重章。
-3. 每章都必须有 chapterTitle、chapterGoal、mainEvent、conflict、characterChange、foreshadowing、hook、expectedWordCount。
-4. 每章必须有明确冲突和结尾钩子，钩子要驱动下一章。
-5. 前 3 章完成开篇吸引、压迫、觉醒或关键转折。
-6. 前 10 章形成明确爽点和主线方向。
-7. 不要平铺直叙，冲突和信息量要逐步升级。
-8. mainEvent、conflict、foreshadowing、hook 字段尽量不超过 80 字。
-9. 只输出合法 JSON，不要输出 Markdown，不要输出解释。
+核心规则：
+1. 生成 exactly {{count}} 条大纲，chapterNo 从 {{startChapterNo}} 起连续递增
+2. 每章必填：chapterTitle、chapterGoal、mainEvent、conflict、foreshadowing、hook
+3. 第1章冲突开场；前3章完成觉醒/转折；每3章一个小高潮
+4. tensionLevel 1-10（开篇3-4，小高潮6-7，大高潮8-10）
+5. coolPointType 标注爽点类型（打脸/突破/获宝/反击/揭秘/结盟/其他）
+6. 禁止连续3章无冲突升级；禁止主角被动超2章
+7. 每章hook必须驱动下一章，禁止总结式结尾
+8. mainEvent/conflict/foreshadowing/hook 控制在80字以内
+9. 只输出合法JSON，不要Markdown或解释
 
 返回格式：
 {
@@ -41,6 +35,8 @@ promptService.registerTemplate('outline', `你是商业网文长篇大纲策划�
       "characterChange": "人物变化",
       "foreshadowing": "伏笔",
       "hook": "结尾钩子",
+      "tensionLevel": 5,
+      "coolPointType": "打脸/突破/获宝/反击/揭秘/结盟/其他",
       "expectedWordCount": 2500
     }
   ]

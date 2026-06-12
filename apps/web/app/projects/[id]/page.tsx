@@ -97,6 +97,49 @@ export default function ProjectDashboardPage() {
 
   const canUseModel = Boolean(dashboard?.model.ready)
 
+  const resetToStage = async (targetStage: string, label: string) => {
+    if (!confirm(label + "将清除所有下游数据，确定？")) return
+    setBusyAction(label)
+    setError("")
+    try {
+      await apiFetch("/projects/" + id + "/reset-to-stage", {
+        method: "POST",
+        body: JSON.stringify({ targetStage }),
+      })
+      await load()
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, label + "失败"))
+    } finally {
+      setBusyAction("")
+    }
+  }
+
+  // Determine available rollback actions based on current status
+  const rollbackActions = useMemo(() => {
+    if (!dashboard) return []
+    const status = dashboard.project.status
+    const actions: { targetStage: string; label: string }[] = []
+    if (["OUTLINE_GENERATED"].includes(status)) {
+      actions.push({ targetStage: "CHARACTER_GENERATED", label: "回退到人物已生成" })
+      actions.push({ targetStage: "SETTING_GENERATED", label: "回退到世界观已生成" })
+      actions.push({ targetStage: "CONCEPT_SELECTED", label: "回退到创意已选择" })
+      actions.push({ targetStage: "CONCEPT_GENERATED", label: "回退到创意已生成" })
+    }
+    if (["CHARACTER_GENERATED"].includes(status)) {
+      actions.push({ targetStage: "SETTING_GENERATED", label: "回退到世界观已生成" })
+      actions.push({ targetStage: "CONCEPT_SELECTED", label: "回退到创意已选择" })
+      actions.push({ targetStage: "CONCEPT_GENERATED", label: "回退到创意已生成" })
+    }
+    if (["SETTING_GENERATED"].includes(status)) {
+      actions.push({ targetStage: "CONCEPT_SELECTED", label: "回退到创意已选择" })
+      actions.push({ targetStage: "CONCEPT_GENERATED", label: "回退到创意已生成" })
+    }
+    if (["CONCEPT_SELECTED"].includes(status)) {
+      actions.push({ targetStage: "CONCEPT_GENERATED", label: "回退到创意已生成" })
+    }
+    return actions
+  }, [dashboard])
+
   const runAction = async (label: string, fn: () => Promise<unknown>, redirectTo?: string) => {
     setBusyAction(label)
     setError("")
@@ -220,6 +263,14 @@ export default function ProjectDashboardPage() {
               <span className="rounded-full bg-slate-800 px-2 py-1">当前第 {dashboard.longformProgress.currentChapterNo} 章</span>
             </div>
             <h1 className="mt-2 text-2xl font-semibold tracking-normal">{projectTitle}</h1>
+            {dashboard.project.preferences && Object.keys(dashboard.project.preferences).length > 0 && (
+              <div className="mt-1.5 flex flex-wrap gap-1.5 text-xs">
+                {(dashboard.project.preferences as Record<string, any>).emotionalTone && <span className="rounded-full bg-violet-500/15 px-2 py-0.5 text-violet-200">{(dashboard.project.preferences as Record<string, any>).emotionalTone}</span>}
+                {(dashboard.project.preferences as Record<string, any>).pacingPreference && <span className="rounded-full bg-cyan-500/15 px-2 py-0.5 text-cyan-200">{(dashboard.project.preferences as Record<string, any>).pacingPreference}</span>}
+                {(dashboard.project.preferences as Record<string, any>).moralAlignment && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-amber-200">{(dashboard.project.preferences as Record<string, any>).moralAlignment}</span>}
+                {(dashboard.project.preferences as Record<string, any>).relationshipFocus && <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-rose-200">{(dashboard.project.preferences as Record<string, any>).relationshipFocus}</span>}
+              </div>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <select
@@ -252,6 +303,23 @@ export default function ProjectDashboardPage() {
             <StatusRow label="记忆写入" value={postProcessLabel} tone={postProcessLabel === "失败" ? "bad" : "good"} />
             <StatusRow label="长期记忆" value={dashboard.memoryHealth.hasLiveStateCache ? "已建立" : "接受后生成"} />
             <StatusRow label="场景生成" value={dashboard.sceneSummary.composed ? "已合成" : dashboard.sceneSummary.plannedScenes > 0 ? "进行中" : "未规划"} />
+            {rollbackActions.length > 0 && (
+              <div className="mt-4 border-t border-slate-800 pt-3">
+                <div className="text-xs font-medium text-amber-300 mb-2">阶段回退（章节生成前可用）</div>
+                <div className="flex flex-wrap gap-2">
+                  {rollbackActions.map((action) => (
+                    <button
+                      key={action.targetStage}
+                      onClick={() => resetToStage(action.targetStage, action.label)}
+                      disabled={busyAction !== ""}
+                      className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-xs text-amber-200 hover:bg-amber-500/20 transition disabled:opacity-50"
+                    >
+                      {action.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="mt-5">
               <div className="mb-2 flex items-center justify-between text-sm">
                 <span className="text-slate-400">500章进度</span>

@@ -11,6 +11,7 @@ import { chapterSummaryRepository } from '../repositories/ChapterSummaryReposito
 import { foreshadowingRepository } from '../repositories/ForeshadowingRepository'
 
 const DEFAULT_BATCH_SIZE = 30
+const OUTLINE_LLM_BATCH = 10
 const MAX_FILL_ATTEMPTS = 4
 
 function normalizeOutline(projectId: string, outline: any, fallbackChapterNo: number) {
@@ -26,6 +27,8 @@ function normalizeOutline(projectId: string, outline: any, fallbackChapterNo: nu
     foreshadowing: outline?.foreshadowing ? String(outline.foreshadowing) : undefined,
     hook: outline?.hook ? String(outline.hook) : undefined,
     expectedWordCount: outline?.expectedWordCount ? Number(outline.expectedWordCount) : 2500,
+    tensionLevel: outline?.tensionLevel ? Number(outline.tensionLevel) : undefined,
+    coolPointType: outline?.coolPointType ? String(outline.coolPointType) : undefined,
     rawResponse: outline?.rawResponse,
   }
 }
@@ -87,36 +90,57 @@ export class OutlineGenerator {
     const endChapterNo = startChapterNo + count - 1
     let existingOutlines = await outlineRepository.findByProjectId(projectId)
     let existingChapterNos = new Set(existingOutlines.map((outline: any) => Number(outline.chapterNo)))
-    let missingState = requestedRange(existingChapterNos, startChapterNo, endChapterNo)
-    let attempts = 0
 
-    while (missingState.missing.length > 0 && attempts < MAX_FILL_ATTEMPTS) {
-      attempts += 1
-      const requestedStart = missingState.nextStartChapterNo || startChapterNo
-      const requestedCount = missingState.nextCount
-      const stage = preferredStage === 'outline' && requestedStart === 1 && requestedCount >= DEFAULT_BATCH_SIZE ? 'outline' : 'outline_extend'
-      const generated = await this.generateOutlineBatch(projectId, stage, requestedStart, requestedCount, existingOutlines)
-
-      const usable = generated
-        .map((outline: any, index: number) => normalizeOutline(projectId, outline, requestedStart + index))
-        .filter((outline: any) => outline.chapterNo >= requestedStart && outline.chapterNo <= endChapterNo)
-        .filter((outline: any) => missingState.missing.includes(outline.chapterNo))
-        .sort((a: any, b: any) => a.chapterNo - b.chapterNo)
-
-      if (usable.length === 0) {
-        break
+    // Split into smaller LLM batches to avoid timeout/truncation
+    const llmBatchSize = OUTLINE_LLM_BATCH
+    let batchStart = startChapterNo
+    while (batchStart <= endChapterNo) {
+      const missingState = requestedRange(existingChapterNos, batchStart, Math.min(batchStart + llmBatchSize - 1, endChapterNo))
+      if (missingState.missing.length === 0) {
+        batchStart += llmBatchSize
+        continue
       }
 
-      await outlineRepository.upsertMany(projectId, usable)
-      existingOutlines = await outlineRepository.findByProjectId(projectId)
-      existingChapterNos = new Set(existingOutlines.map((outline: any) => Number(outline.chapterNo)))
-      missingState = requestedRange(existingChapterNos, startChapterNo, endChapterNo)
+      const requestedStart = missingState.nextStartChapterNo
+      const requestedCount = missingState.nextCount
+      const stage = preferredStage === 'outline' && requestedStart === 1 ? 'outline' : 'outline_extend'
+      let attempts = 0
+      let generatedAny = false
+
+      while (attempts < MAX_FILL_ATTEMPTS && !generatedAny) {
+        attempts += 1
+        try {
+          const generated = await this.generateOutlineBatch(projectId, stage, requestedStart, requestedCount, existingOutlines)
+
+          const usable = generated
+            .map((outline: any, index: number) => normalizeOutline(projectId, outline, requestedStart + index))
+            .filter((outline: any) => outline.chapterNo >= requestedStart && outline.chapterNo <= endChapterNo)
+            .filter((outline: any) => missingState.missing.includes(outline.chapterNo))
+            .sort((a: any, b: any) => a.chapterNo - b.chapterNo)
+
+          if (usable.length > 0) {
+            await outlineRepository.upsertMany(projectId, usable)
+            existingOutlines = await outlineRepository.findByProjectId(projectId)
+            existingChapterNos = new Set(existingOutlines.map((outline: any) => Number(outline.chapterNo)))
+            generatedAny = true
+          }
+        } catch (e) {
+          if (attempts >= MAX_FILL_ATTEMPTS) {
+            throw e
+          }
+          logger.warn(`Outline batch attempt ${attempts} failed, retrying...`, { error: String(e) })
+        }
+      }
+
+      batchStart += llmBatchSize
     }
 
-    if (missingState.missing.length > 0) {
+    // Final check for missing chapters
+    const finalMissing = requestedRange(existingChapterNos, startChapterNo, endChapterNo)
+    if (finalMissing.missing.length > 0) {
       throw new AppError(
         ErrorCode.LLM_JSON_PARSE_FAILED,
-        `AI 大纲只补齐到 ${count - missingState.missing.length}/${count} 章，仍缺第 ${missingState.missing.slice(0, 8).join(', ')} 章，请重试扩展大纲。`,
+        `AI 大纲只补齐到 ${count - finalMissing.missing.length}/${count} 章，仍缺第 ${finalMissing.missing.slice(0, 8).join(', ')} 章，请重试扩展大纲。`,
         500,
       )
     }
@@ -132,17 +156,15 @@ export class OutlineGenerator {
     const ctx = await contextBuilder.buildOutlineContext(projectId)
     const prompt = stage === 'outline'
       ? promptService.render('outline', {
-          project: JSON.stringify({
-            title: ctx.project.title,
-            genre: ctx.project.genre,
-            style: ctx.project.style,
-            lengthType: ctx.project.lengthType,
-            startChapterNo,
-            count,
-          }),
+          genre: ctx.project.genre,
+          style: ctx.project.style,
+          lengthType: ctx.project.lengthType,
           selectedConcept: JSON.stringify(ctx.selectedConcept),
           worldSetting: JSON.stringify(ctx.worldSetting),
           characters: JSON.stringify(ctx.characters),
+          personalPreferences: ctx.personalPreferences,
+          genreGuidance: ctx.genreGuidance,
+          rhythmGuidance: ctx.rhythmGuidance,
           constraints: ctx.constraints.map((c: any) => c.content).join('\n') || '无',
           startChapterNo: String(startChapterNo),
           count: String(count),
@@ -188,20 +210,18 @@ export class OutlineGenerator {
       foreshadowingRepository.findOpenByProject(projectId, 20),
     ])
     return promptService.render('outline_extend', {
-      project: JSON.stringify({
-        title: ctx.project.title,
-        genre: ctx.project.genre,
-        style: ctx.project.style,
-        lengthType: ctx.project.lengthType,
-        startChapterNo,
-        count,
-      }),
+      genre: ctx.project.genre,
+      style: ctx.project.style,
+      lengthType: ctx.project.lengthType,
       selectedConcept: JSON.stringify(ctx.selectedConcept),
       worldSetting: JSON.stringify(ctx.worldSetting),
       characters: JSON.stringify(ctx.characters),
       recentOutlines: JSON.stringify(existingOutlines.slice(-10)),
       recentSummaries: JSON.stringify([...recentSummaries].reverse()),
       openForeshadowing: JSON.stringify(openForeshadowing),
+      personalPreferences: ctx.personalPreferences,
+      genreGuidance: ctx.genreGuidance,
+      rhythmGuidance: ctx.rhythmGuidance,
       startChapterNo: String(startChapterNo),
       count: String(count),
     })

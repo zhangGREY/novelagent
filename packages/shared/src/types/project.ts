@@ -4,6 +4,15 @@ export interface CreateProjectInput {
   style: string
   lengthType: string
   userSeedPrompt?: string
+  preferences?: {
+    preferredTropes?: string[]
+    avoidedTropes?: string[]
+    emotionalTone?: string
+    pacingPreference?: string
+    moralAlignment?: string
+    relationshipFocus?: string
+    contentWarnings?: string[]
+  }
 }
 
 export interface UpdateProjectInput {
@@ -17,6 +26,7 @@ export interface UpdateProjectInput {
   selectedConceptId?: string
   lastGeneratedChapterNo?: number
   lastAcceptedChapterNo?: number
+  preferences?: Record<string, any>
 }
 
 export interface ProjectDto {
@@ -31,6 +41,7 @@ export interface ProjectDto {
   selectedConceptId?: string
   lastGeneratedChapterNo?: number
   lastAcceptedChapterNo?: number
+  preferences?: Record<string, any>
   createdAt: string
   updatedAt: string
 }
@@ -492,8 +503,69 @@ export interface ConceptDto {
   mainConflict?: string
   rhythm?: string
   recommendedReason?: string
+  targetAudience?: string
+  differentiation?: string
+  riskFlags?: string[]
   isSelected?: boolean
   createdAt?: string
+}
+
+export interface CharacterDto {
+  id: string
+  projectId: string
+  name: string
+  role: string
+  identity?: string
+  personality?: string
+  goal?: string
+  motivation?: string
+  secret?: string
+  ability?: string
+  weakness?: string
+  growthArc?: string
+  firstAppearanceChapter?: number
+  relationship?: string
+  innerConflict?: string
+  arcMilestones?: string[]
+  signatureLines?: string[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface SettingDto {
+  id: string
+  projectId: string
+  worldview: string
+  powerSystem?: string
+  geography?: string
+  factions?: string
+  conflictSource?: string
+  resources?: string
+  taboos?: string
+  socialStructure?: string
+  technologyLevel?: string
+  economicSystem?: string
+  tabooConsequences?: string[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface OutlineDto {
+  id: string
+  projectId: string
+  chapterNo: number
+  chapterTitle: string
+  chapterGoal?: string
+  mainEvent?: string
+  conflict?: string
+  characterChange?: string
+  foreshadowing?: string
+  hook?: string
+  expectedWordCount?: number
+  tensionLevel?: number
+  coolPointType?: string
+  createdAt: string
+  updatedAt: string
 }
 
 export interface ChapterSummaryDto {

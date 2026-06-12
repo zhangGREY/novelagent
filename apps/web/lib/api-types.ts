@@ -37,6 +37,10 @@ import type {
   WorkflowStatusMatrix,
   ForeshadowingStatusItem,
   StoryHealthSummary,
+  ConceptDto,
+  CharacterDto,
+  SettingDto,
+  OutlineDto as SharedOutlineDto,
 } from '@novel-agent/shared'
 
 // Re-export everything from types for convenience
@@ -79,6 +83,9 @@ export type {
   SceneLoopRun,
   ChapterComposition,
   SceneDetail,
+  ConceptDto,
+  CharacterDto,
+  SettingDto,
 }
 
 // --- Chapter-related types (from API responses) ---
@@ -154,20 +161,7 @@ export interface PostProcessResult {
   pipelineResult?: MemoryPipelineResult
 }
 
-export interface OutlineDto {
-  id: string
-  projectId: string
-  chapterNo: number
-  chapterTitle: string
-  chapterGoal?: string
-  mainEvent?: string
-  conflict?: string
-  foreshadowing?: string
-  hook?: string
-  expectedWordCount?: number
-  createdAt: string
-  updatedAt: string
-}
+export type OutlineDto = SharedOutlineDto
 
 export interface CreateProjectInput {
   title: string
@@ -175,6 +169,15 @@ export interface CreateProjectInput {
   style: string
   lengthType: string
   userSeedPrompt?: string
+  preferences?: {
+    preferredTropes?: string[]
+    avoidedTropes?: string[]
+    emotionalTone?: string
+    pacingPreference?: string
+    moralAlignment?: string
+    relationshipFocus?: string
+    contentWarnings?: string[]
+  }
 }
 
 export interface UpdateProjectInput {
@@ -188,6 +191,7 @@ export interface UpdateProjectInput {
   selectedConceptId?: string
   lastGeneratedChapterNo?: number
   lastAcceptedChapterNo?: number
+  preferences?: Record<string, any>
 }
 
 export interface CreateConstraintInput {

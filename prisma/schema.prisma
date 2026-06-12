@@ -19,6 +19,7 @@ model NovelProject {
   selectedConceptId      String?
   lastGeneratedChapterNo Int?     @default(1)
   lastAcceptedChapterNo  Int?     @default(1)
+  preferences            String?
 
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
@@ -70,6 +71,9 @@ model NovelConcept {
   mainConflict        String?
   rhythm              String?
   recommendedReason   String?
+  targetAudience      String?
+  differentiation     String?
+  riskFlags           String?
   rawResponse         String?
 
   createdAt           DateTime @default(now())
@@ -115,6 +119,9 @@ model CharacterCard {
   relationship             String?
   growthArc                String?
   firstAppearanceChapter   Int?
+  innerConflict            String?
+  arcMilestones            String?
+  signatureLines           String?
   rawResponse              String?
 
   createdAt                DateTime @default(now())
@@ -139,6 +146,8 @@ model NovelOutline {
   foreshadowing      String?
   hook               String?
   expectedWordCount  Int?
+  tensionLevel       Int?
+  coolPointType      String?
   rawResponse        String?
 
   createdAt          DateTime @default(now())

@@ -11,13 +11,62 @@ import { snapshotService } from './SnapshotService'
 import { eventLogService } from './EventLogService'
 import { retrievalService, tensionCurveService } from './V25KnowledgeServices'
 
+const GENRE_GUIDANCE: Record<string, string> = {
+  '玄幻': '卖点逻辑：力量体系独特性+升级爽感。主角能力类型：修炼体系、血脉、器灵、功法。冲突来源：资源争夺、宗门斗争、天劫。金手指应有明确等级和瓶颈，世界观需有力量天花板。',
+  '仙侠': '卖点逻辑：修仙体系+因果劫难+情感纠葛。主角能力类型：仙法、法宝、道心、因果。冲突来源：天劫、情劫、道争、因果纠缠。需注意修仙境界的递进感和劫难的必然性。',
+  '都市': '卖点逻辑：现实共鸣+身份反差+行业深度。主角能力类型：专业技能、行业资源、信息差。冲突来源：职场竞争、家族博弈、社会阶层。金手指应与现实结合（如系统、重生记忆），避免过度超能力化。',
+  '悬疑': '卖点逻辑：谜题设计+信息差+反转密度。主角能力类型：推理能力、观察力、心理分析。冲突来源：真相追寻、凶手博弈、制度黑幕。每个反转必须有伏笔支撑，禁止机械降神。',
+  '历史': '卖点逻辑：时代特色+人物命运+权谋逻辑。主角能力类型：政治手腕、军事才能、文化影响力。冲突来源：权力斗争、民族矛盾、改革阻力。需尊重基本历史框架，权谋要有逻辑而非阴谋堆砌。',
+  '言情': '卖点逻辑：情感张力+人物成长+关系递进。主角能力类型：性格魅力、情感智慧、成长蜕变。冲突来源：误会、阶层、家庭、自我认知。感情线必须有推动力而非被动等待，每段关系都应有独立价值。',
+}
+
+const RHYTHM_GUIDANCE: Record<string, string> = {
+  '短篇': '篇幅≤30章。节奏紧凑，第1章必须冲突开场，前5章完成第一个小高潮，第10-15章中段大高潮，第20-25章最终高潮。无多余支线，每章推进主线。rhythm字段标注具体章节号。',
+  '中篇': '篇幅30-100章。第1章冲突开场，前3章完成开篇吸引和压迫，第5-8章首次觉醒或转折，前10章形成明确主线方向。每10-15章一个小高潮，每30章一个大卷高潮。rhythm字段标注具体章节号和卷结构。',
+  '长篇': '篇幅100+章。需要卷结构设计：每卷20-30章，卷末高潮。第1章冲突开场，前3章完成开篇吸引，前10章完成首卷核心事件和主角定位。每卷有独立的冲突-升级-高潮-收束节奏，卷间有升级和转折。rhythm字段标注卷结构和关键章数。',
+}
+
+export function buildPersonalPreferencesText(preferences: any): string {
+  if (!preferences) return '无特别诉求'
+  const lines: string[] = []
+  const p = preferences as Record<string, any>
+  if (p.preferredTropes?.length) lines.push('喜欢的套路（至少1个方案包含）：' + p.preferredTropes.join('、'))
+  if (p.avoidedTropes?.length) lines.push('排斥的套路（所有方案绝对禁止）：' + p.avoidedTropes.join('、'))
+  if (p.emotionalTone) lines.push('情感基调：' + p.emotionalTone)
+  if (p.pacingPreference) lines.push('节奏偏好：' + p.pacingPreference)
+  if (p.moralAlignment) lines.push('主角道德立场：' + p.moralAlignment)
+  if (p.relationshipFocus) lines.push('关系线侧重：' + p.relationshipFocus)
+  if (p.contentWarnings?.length) lines.push('内容禁区（绝对红线）：' + p.contentWarnings.join('、'))
+  return lines.length > 0 ? lines.join('\n') : '无特别诉求'
+}
+
+export function resolveGenreGuidance(genre: string): string {
+  for (const [key, value] of Object.entries(GENRE_GUIDANCE)) {
+    if (genre.includes(key)) return value
+  }
+  return '请根据题材特点设计独特的力量体系、冲突来源和主角成长路径。金手指应有规则、限制和代价。'
+}
+
+export function resolveRhythmGuidance(lengthType: string): string {
+  for (const [key, value] of Object.entries(RHYTHM_GUIDANCE)) {
+    if (lengthType.includes(key)) return value
+  }
+  return RHYTHM_GUIDANCE['中篇']
+}
+
 export class ContextBuilder {
   async buildConceptContext(projectId: string) {
     const project = await projectRepository.findWithIncludes(projectId, {
       constraints: { where: { isActive: true } },
     })
     if (!project) throw new Error('Project not found: ' + projectId)
-    return { project, constraints: project.constraints }
+    return {
+      project,
+      constraints: project.constraints,
+      personalPreferences: buildPersonalPreferencesText((project as any).preferences),
+      genreGuidance: resolveGenreGuidance(project.genre),
+      rhythmGuidance: resolveRhythmGuidance(project.lengthType),
+    }
   }
 
   async buildSettingContext(projectId: string) {
@@ -27,7 +76,13 @@ export class ContextBuilder {
     })
     if (!project) throw new Error('Project not found: ' + projectId)
     const selectedConcept = project.concepts.find(c => c.id === project.selectedConceptId)
-    return { project, selectedConcept, constraints: project.constraints }
+    return {
+      project,
+      selectedConcept,
+      constraints: project.constraints,
+      personalPreferences: buildPersonalPreferencesText((project as any).preferences),
+      genreGuidance: resolveGenreGuidance(project.genre),
+    }
   }
 
   async buildCharacterContext(projectId: string) {
@@ -38,7 +93,14 @@ export class ContextBuilder {
     })
     if (!project) throw new Error('Project not found: ' + projectId)
     const selectedConcept = project.concepts.find(c => c.id === project.selectedConceptId)
-    return { project, selectedConcept, worldSetting: project.worldSetting, constraints: project.constraints }
+    return {
+      project,
+      selectedConcept,
+      worldSetting: project.worldSetting,
+      constraints: project.constraints,
+      personalPreferences: buildPersonalPreferencesText((project as any).preferences),
+      genreGuidance: resolveGenreGuidance(project.genre),
+    }
   }
 
   async buildOutlineContext(projectId: string) {
@@ -50,7 +112,16 @@ export class ContextBuilder {
     })
     if (!project) throw new Error('Project not found: ' + projectId)
     const selectedConcept = project.concepts.find(c => c.id === project.selectedConceptId)
-    return { project, selectedConcept, worldSetting: project.worldSetting, characters: project.characters, constraints: project.constraints }
+    return {
+      project,
+      selectedConcept,
+      worldSetting: project.worldSetting,
+      characters: project.characters,
+      constraints: project.constraints,
+      personalPreferences: buildPersonalPreferencesText((project as any).preferences),
+      genreGuidance: resolveGenreGuidance(project.genre),
+      rhythmGuidance: resolveRhythmGuidance(project.lengthType),
+    }
   }
 
   async buildChapterContext(projectId: string, chapterNo: number) {

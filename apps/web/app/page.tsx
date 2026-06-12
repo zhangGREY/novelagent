@@ -10,6 +10,10 @@ import { getErrorMessage } from "@/lib/utils"
 const GENRES = ["玄幻", "仙侠", "都市", "科幻", "悬疑", "历史", "末世", "自定义"]
 const STYLES = ["热血爽文", "权谋成长", "黑暗复仇", "轻松搞笑", "群像史诗", "自定义"]
 const LENGTHS = ["短篇", "中篇", "长篇", "系列文"]
+const EMOTIONAL_TONES = ["热血励志", "黑暗压抑", "轻松治愈", "悬疑紧张"]
+const PACING_PREFERENCES = ["快节奏爽文", "慢热铺垫", "悬疑反转", "日常温馨"]
+const MORAL_ALIGNMENTS = ["正派热血", "亦正亦邪", "反派崛起", "灰色生存"]
+const RELATIONSHIP_FOCUSES = ["无CP专注事业", "1v1感情线", "群像友情", "师徒传承"]
 
 export default function HomePage() {
   const router = useRouter()
@@ -22,6 +26,16 @@ export default function HomePage() {
   const [seed, setSeed] = useState("")
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
+
+  // 个人诉求（全部非必填）
+  const [showPreferences, setShowPreferences] = useState(false)
+  const [preferredTropes, setPreferredTropes] = useState("")
+  const [avoidedTropes, setAvoidedTropes] = useState("")
+  const [emotionalTone, setEmotionalTone] = useState("")
+  const [pacingPreference, setPacingPreference] = useState("")
+  const [moralAlignment, setMoralAlignment] = useState("")
+  const [relationshipFocus, setRelationshipFocus] = useState("")
+  const [contentWarnings, setContentWarnings] = useState("")
 
   const canCreate = Boolean(title.trim()) && !loading
 
@@ -42,6 +56,19 @@ export default function HomePage() {
       return
     }
 
+    // 拼接 preferences（只包含有值的字段）
+    const preferences: Record<string, any> = {}
+    const parsedPreferred = preferredTropes.split(/[,，]/).map(s => s.trim()).filter(Boolean)
+    const parsedAvoided = avoidedTropes.split(/[,，]/).map(s => s.trim()).filter(Boolean)
+    const parsedWarnings = contentWarnings.split(/[,，]/).map(s => s.trim()).filter(Boolean)
+    if (parsedPreferred.length) preferences.preferredTropes = parsedPreferred
+    if (parsedAvoided.length) preferences.avoidedTropes = parsedAvoided
+    if (emotionalTone) preferences.emotionalTone = emotionalTone
+    if (pacingPreference) preferences.pacingPreference = pacingPreference
+    if (moralAlignment) preferences.moralAlignment = moralAlignment
+    if (relationshipFocus) preferences.relationshipFocus = relationshipFocus
+    if (parsedWarnings.length) preferences.contentWarnings = parsedWarnings
+
     setLoading(true)
     try {
       const project = await api.createProject({
@@ -50,6 +77,7 @@ export default function HomePage() {
         style: finalStyle,
         lengthType,
         userSeedPrompt: seed.trim() || undefined,
+        preferences: Object.keys(preferences).length > 0 ? preferences : undefined,
       })
       router.push('/projects/' + project.id)
     } catch (e: unknown) {
@@ -161,6 +189,116 @@ export default function HomePage() {
               placeholder="例如：废柴少年觉醒上古龙魂"
               className="w-full bg-slate-700 rounded-lg px-3 py-2 text-sm border border-slate-600 focus:border-indigo-500 outline-none"
             />
+          </div>
+
+          {/* 个人创作诉求 — 折叠区域 */}
+          <div className="border-t border-slate-700 pt-4">
+            <button
+              type="button"
+              onClick={() => setShowPreferences(!showPreferences)}
+              className="flex items-center gap-2 text-sm text-slate-400 hover:text-slate-200 transition"
+            >
+              <span className={"transition-transform " + (showPreferences ? "rotate-90" : "")}>&#9654;</span>
+              个人创作诉求（可选）
+            </button>
+
+            {showPreferences && (
+              <div className="mt-4 space-y-4">
+                <div>
+                  <label className="block text-sm font-medium mb-1 text-slate-300">喜欢的套路</label>
+                  <input
+                    value={preferredTropes}
+                    onChange={(event) => setPreferredTropes(event.target.value)}
+                    placeholder="逗号分隔，例如：废柴逆袭，身份反转，系统流"
+                    className="w-full bg-slate-700 rounded-lg px-3 py-2 text-sm border border-slate-600 focus:border-indigo-500 outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium mb-1 text-slate-300">排斥的套路</label>
+                  <input
+                    value={avoidedTropes}
+                    onChange={(event) => setAvoidedTropes(event.target.value)}
+                    placeholder="逗号分隔，例如：后宫，虐主，绿帽"
+                    className="w-full bg-slate-700 rounded-lg px-3 py-2 text-sm border border-slate-600 focus:border-indigo-500 outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium mb-1 text-slate-300">情感基调</label>
+                  <div className="flex flex-wrap gap-2">
+                    {EMOTIONAL_TONES.map((item) => (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => setEmotionalTone(emotionalTone === item ? "" : item)}
+                        className={"px-3 py-1.5 rounded-lg text-xs transition " + (emotionalTone === item ? "bg-indigo-600 text-white" : "bg-slate-700 text-slate-300 hover:bg-slate-600")}
+                      >
+                        {item}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium mb-1 text-slate-300">节奏偏好</label>
+                  <div className="flex flex-wrap gap-2">
+                    {PACING_PREFERENCES.map((item) => (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => setPacingPreference(pacingPreference === item ? "" : item)}
+                        className={"px-3 py-1.5 rounded-lg text-xs transition " + (pacingPreference === item ? "bg-indigo-600 text-white" : "bg-slate-700 text-slate-300 hover:bg-slate-600")}
+                      >
+                        {item}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium mb-1 text-slate-300">主角道德立场</label>
+                  <div className="flex flex-wrap gap-2">
+                    {MORAL_ALIGNMENTS.map((item) => (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => setMoralAlignment(moralAlignment === item ? "" : item)}
+                        className={"px-3 py-1.5 rounded-lg text-xs transition " + (moralAlignment === item ? "bg-indigo-600 text-white" : "bg-slate-700 text-slate-300 hover:bg-slate-600")}
+                      >
+                        {item}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium mb-1 text-slate-300">关系线侧重</label>
+                  <div className="flex flex-wrap gap-2">
+                    {RELATIONSHIP_FOCUSES.map((item) => (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => setRelationshipFocus(relationshipFocus === item ? "" : item)}
+                        className={"px-3 py-1.5 rounded-lg text-xs transition " + (relationshipFocus === item ? "bg-indigo-600 text-white" : "bg-slate-700 text-slate-300 hover:bg-slate-600")}
+                      >
+                        {item}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium mb-1 text-slate-300">内容禁区</label>
+                  <input
+                    value={contentWarnings}
+                    onChange={(event) => setContentWarnings(event.target.value)}
+                    placeholder="逗号分隔，例如：血腥暴力，降智反派"
+                    className="w-full bg-slate-700 rounded-lg px-3 py-2 text-sm border border-slate-600 focus:border-indigo-500 outline-none"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           {error && <p className="text-red-400 text-sm">{error}</p>}

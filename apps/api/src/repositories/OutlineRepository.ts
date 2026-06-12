@@ -71,6 +71,10 @@ export class OutlineRepository {
   async update(id: string, data: any, tx?: PrismaTransaction) {
     return (tx ?? prisma).novelOutline.update({ where: { id }, data })
   }
+
+  async deleteByProjectId(projectId: string, tx?: PrismaTransaction) {
+    return (tx ?? prisma).novelOutline.deleteMany({ where: { projectId } })
+  }
 }
 
 export const outlineRepository = new OutlineRepository()

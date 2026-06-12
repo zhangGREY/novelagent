@@ -227,8 +227,8 @@ function foreshadowingSuggestions(ctx: ProjectWithWorkflow): RiskSuggestionDto[]
       enabled: futureEnabled,
       disabledReason: futureEnabled ? undefined : '未来 3 章还没有可修改的大纲。',
       route: `/projects/${ctx.project.id}/outline`,
-      payload: { foreshadowingIds: topThree.map((item) => item.id), chapterNos: ctx.futureOutlines.map((outline) => outline.chapterNo) },
-      previewChanges: futureEnabled ? ctx.futureOutlines.slice(0, topThree.length).map((outline, index) =>
+      payload: { foreshadowingIds: topThree.map((item: any) => item.id), chapterNos: ctx.futureOutlines.map((outline: any) => outline.chapterNo) },
+      previewChanges: futureEnabled ? ctx.futureOutlines.slice(0, topThree.length).map((outline: any, index: number) =>
         `第 ${outline.chapterNo} 章安排：“${foreshadowingLabel(topThree[index])}”`,
       ) : ['暂无可修改的大纲'],
     }),

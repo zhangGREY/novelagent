@@ -1,4 +1,4 @@
-import { contextBuilder } from './ContextBuilder'
+import { contextBuilder, buildPersonalPreferencesText, resolveGenreGuidance } from './ContextBuilder'
 import { promptService } from './PromptService'
 import { llmClient } from './LLMClient'
 import { parseAndFixJson } from '../utils/jsonParser'
@@ -34,8 +34,13 @@ export class ContinuationChapterGenerator {
     }
 
     const isV2 = promptTemplate === 'continuation_chapter_v2'
+    const projectGenre = ctx.project?.genre || (ctx.projectInfo ? String(ctx.projectInfo).split('/')[0] : '')
+    const projectStyle = ctx.project?.style || (ctx.projectInfo ? String(ctx.projectInfo).split('/')[1] : '')
+    const projectLengthType = ctx.project?.lengthType || '中篇'
     const promptVars: any = isV2 ? {
-      projectInfo: ctx.projectInfo || (ctx.project?.genre + '/' + ctx.project?.style),
+      genre: projectGenre,
+      style: projectStyle,
+      lengthType: projectLengthType,
       selectedConcept: JSON.stringify(ctx.selectedConcept),
       temporalState: JSON.stringify(ctx.temporalState),
       latestSnapshotSection: ctx.latestSnapshot ? '【最近快照】\n' + JSON.stringify(ctx.latestSnapshot) : '',
@@ -45,6 +50,8 @@ export class ContinuationChapterGenerator {
       characterStates: JSON.stringify(ctx.characterStates || ctx.latestCharacterStates),
       activeForeshadowing: JSON.stringify(ctx.activeForeshadowing || ctx.openForeshadowing),
       currentOutline: JSON.stringify(ctx.currentOutline),
+      personalPreferences: buildPersonalPreferencesText(ctx.project ? (ctx.project as any).preferences : null),
+      genreGuidance: resolveGenreGuidance(projectGenre),
       constraints: (ctx.constraints || []).map((c: any) => c.content).join('\n') || '',
       chapterNo: String(chapterNo),
       knowledgeContext: JSON.stringify({
@@ -57,16 +64,20 @@ export class ContinuationChapterGenerator {
         retrievalMeta: ctx.retrievalMeta,
       }),
     } : {
-      project: ctx.project.genre + '/' + ctx.project.style,
+      genre: ctx.project.genre,
+      style: ctx.project.style,
+      lengthType: ctx.project.lengthType,
       selectedConcept: JSON.stringify(ctx.selectedConcept),
-      worldSetting: JSON.stringify(ctx.worldSetting)?.substring(0, 500),
-      coreCharacters: JSON.stringify(ctx.coreCharacters)?.substring(0, 500),
-      latestCharacterStates: JSON.stringify(ctx.latestCharacterStates)?.substring(0, 500),
-      recentSummaries: JSON.stringify(ctx.recentSummaries)?.substring(0, 500),
-      importantEvents: JSON.stringify(ctx.importantEvents)?.substring(0, 500),
-      openForeshadowing: JSON.stringify(ctx.openForeshadowing)?.substring(0, 500),
+      worldSetting: JSON.stringify(ctx.worldSetting),
+      coreCharacters: JSON.stringify(ctx.coreCharacters),
+      latestCharacterStates: JSON.stringify(ctx.latestCharacterStates),
+      recentSummaries: JSON.stringify(ctx.recentSummaries),
+      importantEvents: JSON.stringify(ctx.importantEvents),
+      openForeshadowing: JSON.stringify(ctx.openForeshadowing),
       previousChapterEnding: ctx.previousChapterEnding || '',
       currentOutline: JSON.stringify(ctx.currentOutline),
+      personalPreferences: buildPersonalPreferencesText((ctx.project as any).preferences),
+      genreGuidance: resolveGenreGuidance(ctx.project.genre),
       constraints: ctx.constraints.map((c: any) => c.content).join('\n') || '',
       chapterNo: String(chapterNo),
     }

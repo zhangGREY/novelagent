@@ -14,10 +14,13 @@ export class SettingGenerator {
   async generate(projectId: string) {
     await projectRepository.updateStatus(projectId, 'SETTING_GENERATING', 'SETTING_GENERATING')
     try {
+      await settingRepository.deleteByProjectId(projectId)
       const ctx = await contextBuilder.buildSettingContext(projectId)
       const prompt = promptService.render('setting', {
         genre: ctx.project.genre, style: ctx.project.style, lengthType: ctx.project.lengthType,
         selectedConcept: JSON.stringify(ctx.selectedConcept),
+        personalPreferences: ctx.personalPreferences,
+        genreGuidance: ctx.genreGuidance,
         constraints: ctx.constraints.map((c: any) => c.content).join('；') || '无',
       })
       const result = await llmClient.generate({ stage: 'setting', prompt })

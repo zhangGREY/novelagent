@@ -4,13 +4,14 @@ import { useEffect, useState, useCallback } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { apiFetch } from "@/lib/api"
 import { getErrorMessage } from "@/lib/utils"
+import type { ConceptDto } from "@novel-agent/shared"
 
 const QUICK_CONSTRAINTS = ["不要系统流", "主角更狠一点", "节奏更快", "减少感情线", "反派更有压迫感"]
 
 export default function ConceptsPage() {
   const { id } = useParams<{ id: string }>()
   const router = useRouter()
-  const [concepts, setConcepts] = useState<any[]>([])
+  const [concepts, setConcepts] = useState<ConceptDto[]>([])
   const [loading, setLoading] = useState(true)
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState("")
@@ -19,7 +20,7 @@ export default function ConceptsPage() {
     setLoading(true)
     setError("")
     try {
-      const data = await apiFetch<any[]>("/projects/" + id + "/concepts")
+      const data = await apiFetch<ConceptDto[]>("/projects/" + id + "/concepts")
       setConcepts(data || [])
     } catch (e: unknown) {
       setError(getErrorMessage(e, "加载失败"))
@@ -32,9 +33,30 @@ export default function ConceptsPage() {
   const handleGenerate = async () => {
     setGenerating(true); setError("")
     try {
+      // If concepts already exist, reset to CONCEPT_GENERATED first
+      if (concepts.length > 0) {
+        await apiFetch("/projects/" + id + "/reset-to-stage", {
+          method: "POST",
+          body: JSON.stringify({ targetStage: "CONCEPT_GENERATED" }),
+        })
+        setConcepts([])
+      }
       await apiFetch("/projects/" + id + "/concepts/generate", { method: "POST" })
       await loadConcepts()
     } catch (e: unknown) { setError(getErrorMessage(e, "生成创意方案失败")) }
+    setGenerating(false)
+  }
+
+  const handleResetToConcepts = async () => {
+    if (!confirm("重新选择将清除当前世界观、人物和大纲数据，确定？")) return
+    setGenerating(true); setError("")
+    try {
+      await apiFetch("/projects/" + id + "/reset-to-stage", {
+        method: "POST",
+        body: JSON.stringify({ targetStage: "CONCEPT_GENERATED" }),
+      })
+      await loadConcepts()
+    } catch (e: unknown) { setError(getErrorMessage(e, "回退失败")) }
     setGenerating(false)
   }
 
@@ -80,23 +102,30 @@ export default function ConceptsPage() {
 
       {concepts.length > 0 && (
         <div className="grid gap-4">
-          {concepts.map((c: any, i: number) => (
-            <div key={c.id} className="bg-slate-800/50 rounded-xl p-5 border border-slate-700 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-xl font-bold text-indigo-300">方案 {i + 1}：{c.title}</h2>
-                <span className="text-xs px-2 py-1 rounded bg-indigo-600/20 text-indigo-300">{c.sellingPoint}</span>
+          {concepts.map((c, i) => (
+              <div key={c.id} className="bg-slate-800/50 rounded-xl p-5 border border-slate-700 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xl font-bold text-indigo-300">方案 {i + 1}：{c.title}</h2>
+                  <span className="text-xs px-2 py-1 rounded bg-indigo-600/20 text-indigo-300">{c.sellingPoint}</span>
+                </div>
+                <p className="text-slate-300 text-sm">{c.logline}</p>
+                <p className="text-slate-400 text-sm">{c.summary}</p>
+                <div className="grid grid-cols-2 gap-2 text-xs text-slate-400">
+                  <div>主角：{c.protagonistName || "-"} {c.coreHook ? `(${c.coreHook})` : ""}</div>
+                  <div>金手指：{c.goldenFinger || "-"}</div>
+                  <div>核心冲突：{c.mainConflict || "-"}</div>
+                  <div>节奏：{c.rhythm || "-"}</div>
+                </div>
+                {c.recommendedReason && <p className="text-green-400 text-xs">推荐：{c.recommendedReason}</p>}
+                <div className="flex flex-wrap gap-2">
+                  {c.targetAudience && <span className="text-xs px-2 py-0.5 rounded bg-slate-700 text-slate-400">读者：{c.targetAudience}</span>}
+                  {c.differentiation && <span className="text-xs px-2 py-0.5 rounded bg-green-900/30 text-green-400">差异：{c.differentiation}</span>}
+                  {c.riskFlags && c.riskFlags.length > 0 && c.riskFlags.map((flag) => (
+                    <span key={flag} className="text-xs px-2 py-0.5 rounded bg-red-900/30 text-red-400">风险：{flag}</span>
+                  ))}
+                </div>
+                <button onClick={() => handleSelect(c.id)} className="w-full py-2 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-sm font-medium transition">使用这个方案</button>
               </div>
-              <p className="text-slate-300 text-sm">{c.logline}</p>
-              <p className="text-slate-400 text-sm">{c.summary}</p>
-              <div className="grid grid-cols-2 gap-2 text-xs text-slate-400">
-                <div>主角：{c.protagonistName || "-"} ({c.protagonistSetting || "-"})</div>
-                <div>金手指：{c.goldenFinger || "-"}</div>
-                <div>核心冲突：{c.mainConflict || "-"}</div>
-                <div>节奏：{c.rhythm || "-"}</div>
-              </div>
-              {c.recommendedReason && <p className="text-green-400 text-xs">推荐：{c.recommendedReason}</p>}
-              <button onClick={() => handleSelect(c.id)} className="w-full py-2 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-sm font-medium transition">使用这个方案</button>
-            </div>
           ))}
         </div>
       )}
@@ -113,7 +142,22 @@ export default function ConceptsPage() {
       )}
 
       {concepts.length > 0 && (
-        <button onClick={handleGenerate} disabled={generating} className="w-full py-2 bg-slate-700 hover:bg-slate-600 rounded-lg text-sm text-slate-300 transition">重新生成</button>
+        <div className="space-y-3">
+          <button
+            onClick={() => { if (confirm("重新生成将清除已选概念和所有下游设定，确定？")) handleGenerate() }}
+            disabled={generating}
+            className="w-full py-2 bg-slate-700 hover:bg-slate-600 rounded-lg text-sm text-slate-300 transition"
+          >
+            重新生成创意方案
+          </button>
+          <button
+            onClick={handleResetToConcepts}
+            disabled={generating}
+            className="w-full py-2 bg-slate-700/50 hover:bg-slate-600 rounded-lg text-sm text-amber-400/80 transition"
+          >
+            更换概念（回退到选择阶段）
+          </button>
+        </div>
       )}
     </div>
   )
