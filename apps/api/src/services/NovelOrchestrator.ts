@@ -314,6 +314,8 @@ export class NovelOrchestrator {
       [ProjectStatus.CONCEPT_SELECTED]: 'resetToConceptSelected',
       [ProjectStatus.SETTING_GENERATED]: 'resetToSettingGenerated',
       [ProjectStatus.CHARACTER_GENERATED]: 'resetToCharacterGenerated',
+      [ProjectStatus.OUTLINE_GENERATED]: 'resetToOutlineGenerated',
+      [ProjectStatus.READY_FOR_NEXT_CHAPTER]: 'resetToReadyForNextChapter',
     }
     const action = actionMap[targetStage]
     if (!action) {
@@ -348,6 +350,18 @@ export class NovelOrchestrator {
         await characterRepository.deleteByProjectId(projectId, tx)
       } else if (targetStage === ProjectStatus.CHARACTER_GENERATED) {
         await outlineRepository.deleteByProjectId(projectId, tx)
+      } else if (targetStage === ProjectStatus.OUTLINE_GENERATED) {
+        // No downstream data to clean — outlines already exist
+      } else if (targetStage === ProjectStatus.READY_FOR_NEXT_CHAPTER) {
+        // No downstream data to clean — ready to generate next chapter
+      }
+
+      // Fix stale chapter counters when resetting to pre-chapter stages
+      if (targetStage !== ProjectStatus.READY_FOR_NEXT_CHAPTER) {
+        const chapters = await chapterRepository.findByProjectId(projectId, undefined, tx)
+        if (chapters.length === 0) {
+          await projectRepository.update(projectId, { lastGeneratedChapterNo: 0, lastAcceptedChapterNo: 0 }, tx)
+        }
       }
 
       await projectRepository.updateStatus(projectId, targetStage, targetStage, tx)

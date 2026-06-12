@@ -41,7 +41,9 @@ export const STATE_TRANSITIONS: Record<string, string[]> = {
   resetToConceptGenerated: [ProjectStatus.CONCEPT_GENERATED, ProjectStatus.CONCEPT_SELECTED, ProjectStatus.SETTING_GENERATED, ProjectStatus.CHARACTER_GENERATED, ProjectStatus.OUTLINE_GENERATED],
   resetToConceptSelected: [ProjectStatus.CONCEPT_SELECTED, ProjectStatus.SETTING_GENERATED, ProjectStatus.CHARACTER_GENERATED, ProjectStatus.OUTLINE_GENERATED],
   resetToSettingGenerated: [ProjectStatus.SETTING_GENERATED, ProjectStatus.CHARACTER_GENERATED, ProjectStatus.OUTLINE_GENERATED],
-  resetToCharacterGenerated: [ProjectStatus.CHARACTER_GENERATED, ProjectStatus.OUTLINE_GENERATED],
+  resetToCharacterGenerated: [ProjectStatus.CHARACTER_GENERATED, ProjectStatus.OUTLINE_GENERATED, ProjectStatus.READY_FOR_NEXT_CHAPTER],
+  resetToOutlineGenerated: [ProjectStatus.OUTLINE_GENERATED, ProjectStatus.READY_FOR_NEXT_CHAPTER],
+  resetToReadyForNextChapter: [ProjectStatus.READY_FOR_NEXT_CHAPTER],
   resetToInit: [ProjectStatus.INIT, ProjectStatus.CONCEPT_GENERATED, ProjectStatus.CONCEPT_SELECTED, ProjectStatus.SETTING_GENERATED, ProjectStatus.CHARACTER_GENERATED, ProjectStatus.OUTLINE_GENERATED, ProjectStatus.FAILED],
 }
 
