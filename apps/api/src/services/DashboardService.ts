@@ -551,13 +551,15 @@ export class DashboardService {
       .find((data) => data && Number(data.chapterNo) === currentChapterNo && data.reviewTarget === 'polished')
     const reviewScore = normalizeScore(latestReview?.overallScore)
     const polishedReviewScore = normalizeScore(polishedReview?.overallScore)
+    // Use polished review score when available — it reflects the quality of the adopted version
+    const effectiveReviewScore = polishedReviewScore ?? reviewScore
     const experienceScore = normalizeScore(latestExperience?.overallScore)
     const tensionScore = normalizeScore(latestTension?.overallTension)
 
     const risks = buildRisks({
       projectStatus: project.status,
       modelReady,
-      reviewScore,
+      reviewScore: effectiveReviewScore,
       experienceScore,
       tensionScore,
       openForeshadowingCount: openForeshadowingItems.length,
@@ -616,6 +618,8 @@ export class DashboardService {
       qualityRisk: {
         reviewScore,
         polishedReviewScore,
+        effectiveReviewScore,
+        reviewScoreSource: polishedReviewScore ? 'polished' : 'original',
         reviewChapterNo: latestReview ? currentChapterNo : undefined,
         currentChapterNo,
         currentChapterReviewed: Boolean(latestReview),

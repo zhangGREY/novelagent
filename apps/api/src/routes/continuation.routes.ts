@@ -10,7 +10,8 @@ import { projectIdParam, chapterNoParam, parseIntParam } from '../utils/routeSch
 export async function continuationRoutes(server: FastifyInstance) {
  server.post('/projects/:id/chapters/next', { schema: { params: projectIdParam } }, async (request) => {
    const { id } = request.params as { id: string }
-   const chapter = await orchestrator.generateNextChapter(id)
+   const body = (request.body || {}) as { mode?: 'chapter' | 'scene' }
+   const chapter = await orchestrator.generateNextChapter(id, { mode: body.mode })
    if (!chapter) throw new AppError(ErrorCode.POST_PROCESS_FAILED, 'Next chapter generation returned no result', 500)
    return { success: true, data: { chapterNo: chapter.chapterNo, status: 'CHAPTER_GENERATED' } }
  })

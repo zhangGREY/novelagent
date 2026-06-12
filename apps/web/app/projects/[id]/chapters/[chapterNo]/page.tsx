@@ -135,9 +135,14 @@ export default function ChapterPage() {
         {project?.status === "READY_FOR_NEXT_CHAPTER" && (
           <section className="space-y-3 rounded-lg border border-indigo-700/30 bg-slate-800/50 p-4">
             <h2 className="text-sm font-medium text-indigo-300">继续创作</h2>
-            <button onClick={async () => { const nextNo = await handleGenerateNext(); if (nextNo) router.push("/projects/" + id + "/chapters/" + nextNo) }} disabled={!!generating} className="w-full rounded-lg bg-indigo-600 py-2.5 text-sm font-medium transition hover:bg-indigo-500 disabled:bg-slate-600">
-              {generating === "next" ? "生成下一章中..." : "生成下一章"}
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button onClick={async () => { const nextNo = await handleGenerateNext('chapter'); if (nextNo) router.push("/projects/" + id + "/chapters/" + nextNo) }} disabled={!!generating} className="rounded-lg bg-indigo-600 py-2.5 text-sm font-medium transition hover:bg-indigo-500 disabled:bg-slate-600">
+                {generating === "next" ? "生成中..." : "普通生成下一章"}
+              </button>
+              <button onClick={async () => { const nextNo = await handleGenerateNext('scene'); if (nextNo) router.push("/projects/" + id + "/chapters/" + nextNo) }} disabled={!!generating} className="rounded-lg bg-cyan-600 py-2.5 text-sm font-medium transition hover:bg-cyan-500 disabled:bg-slate-600">
+                {generating === "next" ? "生成中..." : "场景级生成下一章"}
+              </button>
+            </div>
             <div className="grid grid-cols-3 gap-2">
               {[1, 3, 5].map((count) => (
                 <button key={count} onClick={async () => { const lastNo = await handleBatchGenerate(count); if (lastNo) router.push("/projects/" + id + "/chapters/" + lastNo) }} disabled={!!generating} className="rounded-lg bg-purple-600 py-2 text-sm font-medium transition hover:bg-purple-500 disabled:bg-slate-600">

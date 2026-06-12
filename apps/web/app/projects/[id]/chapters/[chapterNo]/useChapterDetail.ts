@@ -182,11 +182,11 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
     }
   }
 
-  const handleGenerateNext = async () => {
+  const handleGenerateNext = async (mode?: 'chapter' | 'scene') => {
     setGenerating('next')
     setError('')
     try {
-      const data = await api.generateNextChapter(projectId) as NextChapterResult
+      const data = await api.generateNextChapter(projectId, mode) as NextChapterResult
       return data.chapterNo
     } catch (e: unknown) {
       setError(getErrorMessage(e, '生成下一章失败'))

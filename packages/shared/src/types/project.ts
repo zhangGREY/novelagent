@@ -127,6 +127,8 @@ export interface ApplyRiskSuggestionResult {
 export interface QualityRiskSummary {
   reviewScore?: number
   polishedReviewScore?: number
+  effectiveReviewScore?: number
+  reviewScoreSource?: 'original' | 'polished'
   reviewChapterNo?: number
   currentChapterNo?: number
   currentChapterReviewed?: boolean

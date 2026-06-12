@@ -126,7 +126,7 @@ export const api = {
   extendOutlines: (id: string, input?: { startChapterNo?: number; count?: number }) =>
     apiFetch<OutlineDto[]>('/projects/' + id + '/outlines/extend', { method: 'POST', body: JSON.stringify(input || { count: 30 }) }),
   // V1.5 continuation APIs
-  generateNextChapter: (id: string) => apiFetch<{ chapterNo: number }>('/projects/' + id + '/chapters/next', { method: 'POST' }),
+  generateNextChapter: (id: string, mode?: 'chapter' | 'scene') => apiFetch<{ chapterNo: number }>('/projects/' + id + '/chapters/next', { method: 'POST', body: JSON.stringify(mode ? { mode } : {}) }),
   batchGenerateChapters: (id: string, count: 1 | 3 | 5, autoAcceptPolished = true) =>
     apiFetch<Array<{ chapterNo: number; status: string }>>('/projects/' + id + '/chapters/batch', { method: 'POST', body: JSON.stringify({ count, autoAcceptPolished }) }),
   retryPostProcess: (id: string, chapterNo: number) =>

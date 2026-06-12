@@ -81,7 +81,8 @@ export class NovelOrchestrator {
    try {
    const project = await projectRepository.findById(projectId)
    if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
-   ProjectStateGuard.assertProjectInStatus(project, ['OUTLINE_GENERATED', 'READY_FOR_NEXT_CHAPTER'], 'generateChapter')
+   ProjectStateGuard.assertProjectInStatus(project, ['OUTLINE_GENERATED', 'READY_FOR_NEXT_CHAPTER', 'CHAPTER_GENERATING'], 'generateChapter')
+   await projectRepository.updateStatus(projectId, 'CHAPTER_GENERATING', 'CHAPTER_GENERATING')
    try {
      if (options.mode === 'scene') {
        const sceneResult = await reactiveGenerationLoop.generateChapterByScenes({
@@ -93,14 +94,23 @@ export class NovelOrchestrator {
        if (chapter) {
          await chapterRepository.update(projectId, chapterNo, { generationMode: 'scene' })
        }
+       await projectRepository.updateStatus(projectId, 'CHAPTER_GENERATED', 'CHAPTER_GENERATED')
+       await projectRepository.update(projectId, { lastGeneratedChapterNo: chapterNo })
        return { chapter, sceneResult }
      }
-     // For chapter 2+, use continuation context (summaries, events, character states, foreshadowing)
      if (chapterNo > 1) {
-       return await this.generateNextChapter(projectId)
+       const outline = await outlineRepository.findByChapterNo(projectId, chapterNo)
+       if (!outline) throw new AppError(ErrorCode.OUTLINE_NOT_FOUND, 'No outline for chapter ' + chapterNo, 404)
+       const result = await continuationChapterGenerator.generate(projectId, chapterNo, outline)
+       await projectRepository.updateStatus(projectId, 'CHAPTER_GENERATED', 'CHAPTER_GENERATED')
+       await projectRepository.update(projectId, { lastGeneratedChapterNo: chapterNo })
+       return result
      }
-     return await chapterGenerator.generate(projectId, chapterNo)
-   } catch (e) { await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED'); throw e }
+     const result = await chapterGenerator.generate(projectId, chapterNo)
+     await projectRepository.updateStatus(projectId, 'CHAPTER_GENERATED', 'CHAPTER_GENERATED')
+     await projectRepository.update(projectId, { lastGeneratedChapterNo: chapterNo })
+     return result
+   } catch (e) { await this.preserveRecoverableStatus(projectId); throw e }
    } finally { projectLock.release(projectId) }
  }
 
@@ -254,7 +264,16 @@ export class NovelOrchestrator {
     await projectRepository.updateStatus(projectId, 'CHAPTER_GENERATING', 'CHAPTER_GENERATING')
     try {
       if (options.mode === 'scene') {
-        await this.generateChapter(projectId, nextChapterNo, { mode: 'scene' })
+        // Directly call scene generation — skip generateChapter() to avoid redundant state guard
+        const sceneResult = await reactiveGenerationLoop.generateChapterByScenes({
+          projectId,
+          chapterNo: nextChapterNo,
+          options: { forceReplan: true, autoCompose: true },
+        })
+        const chapter = await chapterRepository.findByProjectAndNo(projectId, nextChapterNo)
+        if (chapter) {
+          await chapterRepository.update(projectId, nextChapterNo, { generationMode: 'scene' })
+        }
       } else {
         await continuationChapterGenerator.generate(projectId, nextChapterNo, outline)
       }
@@ -268,7 +287,8 @@ export class NovelOrchestrator {
       }
       return await chapterRepository.findByProjectAndNo(projectId, nextChapterNo)
     } catch (e) {
-      if (!(e instanceof AppError)) { await this.preserveRecoverableStatus(projectId); logger.error('Next chapter generation failed: ' + String(e)) }
+      await this.preserveRecoverableStatus(projectId)
+      if (!(e instanceof AppError)) { logger.error('Next chapter generation failed: ' + String(e)) }
       throw e
     }
     } finally { projectLock.release(projectId) }

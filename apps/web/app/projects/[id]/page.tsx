@@ -196,7 +196,7 @@ export default function ProjectDashboardPage() {
       case "GENERATE_CHAPTER":
         return generateChapter(dashboard.generationMode.recommendedMode)
       case "GENERATE_NEXT_CHAPTER":
-        return runAction(action.label, () => api.generateNextChapter(id))
+        return runAction(action.label, () => api.generateNextChapter(id, dashboard.generationMode.recommendedMode === 'scene' ? 'scene' : 'chapter'))
       case "REVIEW_CHAPTER":
         return runAction(action.label, () => apiFetch("/projects/" + id + "/chapters/" + chapterNo + "/review", { method: "POST" }))
       case "POLISH_CHAPTER":
@@ -357,6 +357,12 @@ export default function ProjectDashboardPage() {
                     <button onClick={() => generateChapter("scene")} disabled={busyAction !== "" || !canUseModel} className="rounded-md border border-cyan-500/50 px-4 py-2.5 text-sm text-cyan-100 hover:bg-cyan-500/10 disabled:text-slate-500">场景级生成</button>
                   </>
                 )}
+                {dashboard.nextAction.type === "GENERATE_NEXT_CHAPTER" && (
+                  <>
+                    <button onClick={() => runAction("普通生成下一章", () => api.generateNextChapter(id, 'chapter'))} disabled={busyAction !== "" || !canUseModel} className="rounded-md border border-slate-700 px-4 py-2.5 text-sm text-slate-100 hover:bg-slate-900 disabled:text-slate-500">普通生成</button>
+                    <button onClick={() => runAction("场景级生成下一章", () => api.generateNextChapter(id, 'scene'))} disabled={busyAction !== "" || !canUseModel} className="rounded-md border border-cyan-500/50 px-4 py-2.5 text-sm text-cyan-100 hover:bg-cyan-500/10 disabled:text-slate-500">场景级生成</button>
+                  </>
+                )}
                 {dashboard.secondaryActions.map((item) => (
                   <button key={item.type} onClick={() => performAction(item)} className="rounded-md border border-slate-700 px-4 py-2.5 text-sm text-slate-200 hover:bg-slate-900">
                     {item.label}
@@ -386,7 +392,7 @@ export default function ProjectDashboardPage() {
 
           <Card title="质量风险" subtitle="点击查看自检、经验评分、张力和风险明细。" href={diagnosticsHref(id, "quality")}>
             <div className="grid grid-cols-2 gap-3">
-              <Metric label="自检分" value={dashboard.qualityRisk.reviewScore ?? "未自检"} />
+              <Metric label={dashboard.qualityRisk.reviewScoreSource === 'polished' ? '优化版自检分' : '自检分'} value={dashboard.qualityRisk.effectiveReviewScore ?? dashboard.qualityRisk.reviewScore ?? "未自检"} />
               <Metric label="经验分" value={dashboard.qualityRisk.experienceScore ?? "未评估"} />
               <Metric label="张力值" value={dashboard.qualityRisk.tensionScore ?? "未生成"} />
               <Metric label="开放伏笔" value={dashboard.qualityRisk.openForeshadowingCount} />
