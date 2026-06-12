@@ -274,6 +274,16 @@ export default function OutlinePage() {
             <p className="mt-1 text-sm text-slate-400">检查每章的目标、事件、冲突、人物变化、伏笔、钩子和预计字数。</p>
           </div>
           <div className="flex flex-wrap gap-2">
+            {!setting && characters.length === 0 && outlines.length === 0 && (
+              <button onClick={() => gen("settings", "世界观")} disabled={!!generating} className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 disabled:bg-slate-700">
+                {generating === "世界观" ? "生成中..." : "生成世界观"}
+              </button>
+            )}
+            {setting && characters.length === 0 && outlines.length === 0 && (
+              <button onClick={() => gen("characters", "人物")} disabled={!!generating} className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 disabled:bg-slate-700">
+                {generating === "人物" ? "生成中..." : "生成人物"}
+              </button>
+            )}
             {characters.length > 0 && outlines.length === 0 && (
               <button onClick={() => gen("outlines", "大纲")} disabled={!!generating} className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 disabled:bg-slate-700">
                 {generating === "大纲" ? "生成中..." : "生成前 30 章大纲"}
@@ -332,7 +342,7 @@ export default function OutlinePage() {
 
           {outlines.length === 0 ? (
             <div className="rounded-lg border border-dashed border-slate-700 p-8 text-center text-sm text-slate-500">
-              {characters.length === 0 ? "请先生成世界观和人物，再生成大纲。" : "暂无大纲。生成前 30 章大纲后，这里会显示每章的冲突、伏笔和钩子。"}
+              {!setting && characters.length === 0 ? "请先依次生成世界观、人物，再生成大纲。点击上方按钮开始。" : characters.length === 0 ? "请先生成人物，再生成大纲。点击上方按钮开始。" : "暂无大纲。生成前 30 章大纲后，这里会显示每章的冲突、伏笔和钩子。"}
             </div>
           ) : groupedOutlines.length === 0 ? (
             <div className="rounded-lg border border-dashed border-slate-700 p-8 text-center text-sm text-slate-500">
