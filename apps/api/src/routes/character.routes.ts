@@ -11,18 +11,27 @@ const characterIdParam = {
   required: ['id', 'characterId'],
 }
 
+function deserializeCharacter(character: any) {
+  return {
+    ...character,
+    relationship: typeof character.relationship === 'string' ? JSON.parse(character.relationship) : character.relationship,
+    arcMilestones: typeof character.arcMilestones === 'string' ? JSON.parse(character.arcMilestones) : character.arcMilestones,
+    signatureLines: typeof character.signatureLines === 'string' ? JSON.parse(character.signatureLines) : character.signatureLines,
+  }
+}
+
 export async function characterRoutes(server: FastifyInstance) {
   server.post('/projects/:id/characters/generate', { schema: { params: projectIdParam } }, async (request) => {
     const { id } = request.params as { id: string }
     await orchestrator.generateCharacters(id)
     const characters = await characterRepository.findByProjectId(id)
-    return { success: true, data: characters }
+    return { success: true, data: characters.map(deserializeCharacter) }
   })
 
   server.get('/projects/:id/characters', { schema: { params: projectIdParam } }, async (request) => {
     const { id } = request.params as { id: string }
     const characters = await characterRepository.findByProjectId(id)
-    return { success: true, data: characters }
+    return { success: true, data: characters.map(deserializeCharacter) }
   })
 
   server.post('/projects/:id/characters/add', { schema: { params: projectIdParam } }, async (request) => {

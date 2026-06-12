@@ -405,22 +405,22 @@ export class DashboardService {
     const settings = await llmConfigStore.getActiveConfig()
     const modelReady = settings.provider === 'mock' || Boolean(settings.apiKey)
     const acceptedChapterNoFromChapters = project.chapters
-      .filter((chapter) => chapter.status === 'FINAL' || Boolean(chapter.finalContent))
-      .reduce((max, chapter) => Math.max(max, chapter.chapterNo), 0)
+      .filter((chapter: any) => chapter.status === 'FINAL' || Boolean(chapter.finalContent))
+      .reduce((max: any, chapter: any) => Math.max(max, chapter.chapterNo), 0)
     const acceptedChapterNo = project.status === 'READY_FOR_NEXT_CHAPTER'
       ? Math.max(acceptedChapterNoFromChapters, project.lastAcceptedChapterNo || 0)
       : acceptedChapterNoFromChapters
-    const generatedChapterNo = Math.max(project.chapters.reduce((max, chapter) => Math.max(max, chapter.chapterNo), 0), project.lastGeneratedChapterNo || 0)
+    const generatedChapterNo = Math.max(project.chapters.reduce((max: any, chapter: any) => Math.max(max, chapter.chapterNo), 0), project.lastGeneratedChapterNo || 0)
     const currentChapterNo = Math.max(1, generatedChapterNo || acceptedChapterNo + 1)
     const targetChapterNo = project.status === 'READY_FOR_NEXT_CHAPTER' ? Math.max(1, acceptedChapterNo + 1) : currentChapterNo
-    const currentChapter = project.chapters.find((chapter) => chapter.chapterNo === currentChapterNo)
+    const currentChapter = project.chapters.find((chapter: any) => chapter.chapterNo === currentChapterNo)
     // Fetch content presence for current chapter separately to avoid loading all chapter text
     const currentChapterContent = currentChapter
       ? await chapterRepository.findById(currentChapter.id, { content: true, polishedContent: true } as Record<string, boolean>)
       : null
-    const nextOutline = project.outlines.find((outline) => outline.chapterNo === targetChapterNo)
+    const nextOutline = project.outlines.find((outline: any) => outline.chapterNo === targetChapterNo)
     const recentOutlines = project.outlines
-      .filter((outline) => outline.chapterNo >= Math.max(1, targetChapterNo - 5) && outline.chapterNo <= targetChapterNo + 5)
+      .filter((outline: any) => outline.chapterNo >= Math.max(1, targetChapterNo - 5) && outline.chapterNo <= targetChapterNo + 5)
 
     const [
       latestReview,
@@ -529,8 +529,8 @@ export class DashboardService {
       eventType: event.eventType,
     })).filter(Boolean)
     const outlineConflicts = recentOutlines
-      .filter((outline) => outline.conflict?.trim())
-      .map((outline) => normalizeConflict({
+      .filter((outline: any) => outline.conflict?.trim())
+      .map((outline: any) => normalizeConflict({
         title: outline.chapterTitle ? `第 ${outline.chapterNo} 章大纲冲突：${outline.chapterTitle}` : `第 ${outline.chapterNo} 章大纲冲突`,
         status: 'planned',
         detail: outline.conflict,
@@ -542,10 +542,10 @@ export class DashboardService {
       ? parsedTemporalConflicts
       : eventConflicts.filter((item) => item?.status !== 'resolved')
     const displayConflicts = activeConflicts.length > 0 ? activeConflicts : outlineConflicts
-    const recentMissingConflictCount = recentOutlines.filter((outline) => !outline.conflict?.trim()).length
-    const recentMissingHookCount = recentOutlines.filter((outline) => !outline.hook?.trim()).length
-    const recentMissingForeshadowingCount = recentOutlines.filter((outline) => !outline.foreshadowing?.trim()).length
-    const latestOutlineWithHook = [...project.outlines].reverse().find((outline) => outline.chapterNo <= targetChapterNo && outline.hook?.trim())
+    const recentMissingConflictCount = recentOutlines.filter((outline: any) => !outline.conflict?.trim()).length
+    const recentMissingHookCount = recentOutlines.filter((outline: any) => !outline.hook?.trim()).length
+    const recentMissingForeshadowingCount = recentOutlines.filter((outline: any) => !outline.foreshadowing?.trim()).length
+    const latestOutlineWithHook = [...project.outlines].reverse().find((outline: any) => outline.chapterNo <= targetChapterNo && outline.hook?.trim())
     const polishedReview = polishedReviewLogs
       .map((log) => parseJsonField(log.parsedResult, null))
       .find((data) => data && Number(data.chapterNo) === currentChapterNo && data.reviewTarget === 'polished')
@@ -695,7 +695,7 @@ export class DashboardService {
       },
       risks,
       previews: {
-        concepts: project.concepts.slice(0, 3).map((concept) => ({
+        concepts: project.concepts.slice(0, 3).map((concept: any) => ({
           id: concept.id,
           title: concept.title,
           selected: concept.id === project.selectedConceptId,
@@ -707,7 +707,7 @@ export class DashboardService {
               powerSystem: project.worldSetting.powerSystem ?? undefined,
             }
           : undefined,
-        characters: project.characters.slice(0, 5).map((character) => ({
+        characters: project.characters.slice(0, 5).map((character: any) => ({
           id: character.id,
           name: character.name,
           role: character.role,

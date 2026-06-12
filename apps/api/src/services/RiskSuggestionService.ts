@@ -56,17 +56,17 @@ async function loadProjectWorkflow(projectId: string) {
   const currentChapterNo = project.lastGeneratedChapterNo || project.lastAcceptedChapterNo || project.chapters[project.chapters.length - 1]?.chapterNo || 1
   const latestChapter = project.chapters
     .slice()
-    .sort((a, b) => b.chapterNo - a.chapterNo)[0]
+    .sort((a: any, b: any) => b.chapterNo - a.chapterNo)[0]
   const latestReview = latestChapter
     ? await reviewRepository.findByProjectAndChapterId(projectId, latestChapter.id)
     : null
   const openForeshadowing = await foreshadowingRepository.findOpenByProject(projectId, 50)
-  const generatedChapterNos = new Set(project.chapters.map((chapter) => chapter.chapterNo))
+  const generatedChapterNos = new Set(project.chapters.map((chapter: any) => chapter.chapterNo))
   const nextChapterNo = (project.lastAcceptedChapterNo || 0) + 1
-  const nextOutline = project.outlines.find((outline) => outline.chapterNo >= nextChapterNo && !generatedChapterNos.has(outline.chapterNo))
-    || project.outlines.find((outline) => outline.chapterNo === nextChapterNo)
+  const nextOutline = project.outlines.find((outline: any) => outline.chapterNo >= nextChapterNo && !generatedChapterNos.has(outline.chapterNo))
+    || project.outlines.find((outline: any) => outline.chapterNo === nextChapterNo)
   const futureOutlines = project.outlines
-    .filter((outline) => outline.chapterNo >= nextChapterNo && !generatedChapterNos.has(outline.chapterNo))
+    .filter((outline: any) => outline.chapterNo >= nextChapterNo && !generatedChapterNos.has(outline.chapterNo))
     .slice(0, 3)
 
   return {
@@ -219,7 +219,7 @@ function foreshadowingSuggestions(ctx: ProjectWithWorkflow): RiskSuggestionDto[]
       recommended: !nextEnabled && futureEnabled,
       explanation: '不要把多个伏笔挤在一章回收，分散到未来 3 章更稳定。',
       reason: `系统会选择 ${Math.min(topThree.length, ctx.futureOutlines.length)} 条高重要度伏笔，写入未生成正文的后续大纲。`,
-      impact: `修改 ${ctx.futureOutlines.map((outline) => `第 ${outline.chapterNo} 章`).join('、') || '后续章节'} 的主要事件、伏笔和钩子。`,
+      impact: `修改 ${ctx.futureOutlines.map((outline: any) => `第 ${outline.chapterNo} 章`).join('、') || '后续章节'} 的主要事件、伏笔和钩子。`,
       expectedEffect: '形成短期伏笔回收节奏，减少线索堆积。',
       requiresModel: false,
       actionType: 'PATCH_FUTURE_OUTLINES',

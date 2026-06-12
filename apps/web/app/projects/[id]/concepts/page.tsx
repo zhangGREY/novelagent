@@ -120,7 +120,7 @@ export default function ConceptsPage() {
                 <div className="flex flex-wrap gap-2">
                   {c.targetAudience && <span className="text-xs px-2 py-0.5 rounded bg-slate-700 text-slate-400">读者：{c.targetAudience}</span>}
                   {c.differentiation && <span className="text-xs px-2 py-0.5 rounded bg-green-900/30 text-green-400">差异：{c.differentiation}</span>}
-                  {c.riskFlags && c.riskFlags.length > 0 && c.riskFlags.map((flag) => (
+                  {Array.isArray(c.riskFlags) && c.riskFlags.length > 0 && c.riskFlags.map((flag: string) => (
                     <span key={flag} className="text-xs px-2 py-0.5 rounded bg-red-900/30 text-red-400">风险：{flag}</span>
                   ))}
                 </div>
