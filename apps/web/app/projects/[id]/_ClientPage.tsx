@@ -15,7 +15,6 @@ import { ProgressCard } from "@/components/business/Metric"
 import { ErrorAlert } from "@/components/business/ErrorAlert"
 import { PageLoading } from "@/components/business/LoadingOverlay"
 import { ConfirmDialog } from "@/components/business/ConfirmDialog"
-import { Separator } from "@/components/ui/separator"
 import {
   ArrowRight, BookOpen, PenTool, Sparkles, FileText,
   ChevronRight, RotateCcw, Loader2, Stethoscope,
@@ -150,7 +149,7 @@ export default function ProjectDashboardPage() {
               {[project.genre, project.style, project.lengthType].filter(Boolean).join(" · ") || "未设定题材"}
               {modelInfo && (
                 <>
-                  <Separator orientation="vertical" className="mx-2 inline-block h-3" />
+                  <span aria-hidden="true" className="mx-2 inline-block h-3 w-px bg-border align-middle" />
                   <span className="text-muted-foreground/70">{modelInfo.provider}/{modelInfo.model} {!modelInfo.ready && <span className="text-amber-500">⚠ 未就绪</span>}</span>
                 </>
               )}

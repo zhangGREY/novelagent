@@ -22,8 +22,8 @@ import { chapterVersionRoutes } from './routes/chapterVersion.routes'
 import { liveStateCacheRoutes } from './routes/liveStateCache.routes'
 import { v25Routes } from './routes/v25.routes'
 import { sceneRoutes } from './routes/scene.routes'
-import { AppError, createErrorResponse } from './utils/errors'
 import { logger } from './utils/logger'
+import { handleHttpError } from './utils/httpErrorHandler'
 import { registerAllPrompts } from './prompts/index'
 
 const PORT = parseInt(process.env.PORT || '3001', 10)
@@ -63,15 +63,7 @@ async function main() {
   const server = Fastify({ logger: false })
   await server.register(cors, { origin: true })
 
-  server.setErrorHandler((error, request, reply) => {
-    if (error instanceof AppError) {
-      logger.warn('AppError: ' + error.code + ' - ' + error.message)
-      reply.status(error.statusCode).send(createErrorResponse(error))
-    } else {
-      logger.error('Unexpected error: ' + error.message)
-      reply.status(500).send(createErrorResponse(error))
-    }
-  })
+  server.setErrorHandler(handleHttpError)
 
   server.register(healthRoutes, { prefix: '/api' })
   server.register(projectRoutes, { prefix: '/api' })
