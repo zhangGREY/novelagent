@@ -79,12 +79,12 @@ export const ACTION_SOURCE_STATUSES: Record<string, readonly ProjectStatus[]> = 
 export const STATE_TRANSITIONS = ACTION_SOURCE_STATUSES
 
 export const RESET_TARGET_STAGES = [
-  ProjectStatus.INIT,
-  ProjectStatus.CONCEPT_GENERATED,
-  ProjectStatus.CONCEPT_SELECTED,
-  ProjectStatus.SETTING_GENERATED,
-  ProjectStatus.CHARACTER_GENERATED,
-  ProjectStatus.OUTLINE_GENERATED,
+  "INIT",
+  "CONCEPT_GENERATED",
+  "CONCEPT_SELECTED",
+  "SETTING_GENERATED",
+  "CHARACTER_GENERATED",
+  "OUTLINE_GENERATED",
 ] as const
 
 export type ResetTargetStage = typeof RESET_TARGET_STAGES[number]

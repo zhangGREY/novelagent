@@ -36,6 +36,7 @@ import type {
   CharacterDto,
   SettingDto,
   OutlineDto,
+  ResetTargetStage,
 } from '@novel-agent/shared'
 
 import type {
@@ -162,7 +163,7 @@ export const api = {
   exportChaptersUrl: (id: string) => API_BASE + '/projects/' + id + '/export/chapters',
   updateProject: (id: string, input: SharedUpdateProjectInput) => apiFetch<Project>('/projects/' + id, { method: 'PATCH', body: JSON.stringify(input) }),
   recoverWorkflowState: (id: string) => apiFetch<WorkflowRecovery>('/projects/' + id + '/recover-workflow-state', { method: 'POST' }),
-  resetToStage: (id: string, targetStage: string) => apiFetch<Project>('/projects/' + id + '/reset-to-stage', { method: 'POST', body: JSON.stringify({ targetStage }) }),
+  resetToStage: (id: string, targetStage: ResetTargetStage) => apiFetch<Project>('/projects/' + id + '/reset-to-stage', { method: 'POST', body: JSON.stringify({ targetStage }) }),
 
   // ===== Constraints =====
   getConstraints: (id: string) => apiFetch<Constraint[]>('/projects/' + id + '/constraints'),

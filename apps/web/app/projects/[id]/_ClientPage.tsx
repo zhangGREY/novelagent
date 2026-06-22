@@ -23,7 +23,12 @@ import {
   Shield, Users, Globe, Zap, Info,
 } from "lucide-react"
 
-import type { DashboardDto } from "@novel-agent/shared"
+import type { DashboardDto, ResetTargetStage } from "@novel-agent/shared"
+
+type ResetConfirmation = {
+  targetStage: ResetTargetStage
+  label: string
+}
 
 export default function ProjectDashboardPage() {
   const id = useProjectId()
@@ -32,7 +37,7 @@ export default function ProjectDashboardPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [generating, setGenerating] = useState("")
-  const [confirmAction, setConfirmAction] = useState<{ targetStage: string; label: string } | null>(null)
+  const [confirmAction, setConfirmAction] = useState<ResetConfirmation | null>(null)
 
   const load = useCallback(async (silent?: boolean) => {
     if (!silent) setLoading(true)
@@ -76,7 +81,7 @@ export default function ProjectDashboardPage() {
     }
   }
 
-  const handleResetToStage = async (targetStage: string) => {
+  const handleResetToStage = async (targetStage: ResetTargetStage) => {
     setGenerating("回退")
     setError("")
     try {

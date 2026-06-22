@@ -2,7 +2,12 @@ import { FastifyInstance } from 'fastify'
 import { projectService } from '../services/ProjectService'
 import { projectRepository } from '../repositories/ProjectRepository'
 import { orchestrator } from '../services/NovelOrchestrator'
-import { CreateProjectInput, UpdateProjectInput } from '@novel-agent/shared'
+import {
+  CreateProjectInput,
+  UpdateProjectInput,
+  type ResetTargetStage,
+  RESET_TARGET_STAGES,
+} from '@novel-agent/shared'
 import { AppError, ErrorCode } from '../utils/errors'
 import { dashboardService } from '../services/DashboardService'
 import { riskSuggestionService } from '../services/RiskSuggestionService'
@@ -124,13 +129,22 @@ export async function projectRoutes(server: FastifyInstance) {
     return { success: true, data: project }
   })
 
-  server.post('/projects/:id/reset-to-stage', { schema: { params: projectIdParam } }, async (request) => {
+  server.post('/projects/:id/reset-to-stage', {
+    schema: {
+      params: projectIdParam,
+      body: {
+        type: 'object',
+        required: ['targetStage'],
+        additionalProperties: false,
+        properties: {
+          targetStage: { type: 'string', enum: [...RESET_TARGET_STAGES] },
+        },
+      },
+    },
+  }, async (request) => {
     const { id } = request.params as { id: string }
-    const body = request.body as { targetStage: string }
-    if (!body.targetStage) {
-      throw new AppError(ErrorCode.VALIDATION_ERROR, 'targetStage is required')
-    }
-    const project = await orchestrator.resetToStage(id, body.targetStage)
+    const { targetStage } = request.body as { targetStage: ResetTargetStage }
+    const project = await orchestrator.resetToStage(id, targetStage)
     return { success: true, data: project }
   })
 }

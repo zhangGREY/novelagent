@@ -22,6 +22,7 @@ import { dashboardService } from '../src/services/DashboardService'
 import { outlineGenerator } from '../src/services/OutlineGenerator'
 import {
   ProjectStatus,
+  ResetTargetStage,
   getAllowedActions,
   getAllowedTransitions,
   getResetTargets,
@@ -222,6 +223,88 @@ describe('NovelAgent V1.5 continuation and memory pipeline', () => {
     expect(updated?.status).toBe('READY_FOR_NEXT_CHAPTER')
     expect(updated?.lastAcceptedChapterNo).toBe(4)
     expect(accepted.map(c => c.chapterNo).sort((a, b) => a - b)).toEqual([1, 2, 3, 4])
+  })
+})
+
+describe('Safe project stage reset', () => {
+  it('rejects an unknown target without deleting project data', async () => {
+    const project = await buildProjectToOutline('reset-invalid-target')
+    await generateReviewPolishAccept(project.id, 1)
+
+    const before = await prisma.novelProject.findUnique({
+      where: { id: project.id },
+      include: { concepts: true, outlines: true, chapters: true },
+    })
+
+    await expect(
+      orchestrator.resetToStage(project.id, 'NOT_A_STAGE' as ResetTargetStage),
+    ).rejects.toMatchObject<AppError>({
+      code: ErrorCode.VALIDATION_ERROR,
+      statusCode: 400,
+    })
+
+    const after = await prisma.novelProject.findUnique({
+      where: { id: project.id },
+      include: { concepts: true, outlines: true, chapters: true },
+    })
+
+    expect(after?.status).toBe(before?.status)
+    expect(after?.concepts).toHaveLength(before?.concepts.length || 0)
+    expect(after?.outlines).toHaveLength(before?.outlines.length || 0)
+    expect(after?.chapters).toHaveLength(before?.chapters.length || 0)
+  })
+
+  it('resets to CONCEPT_GENERATED while preserving concepts and clearing downstream data', async () => {
+    const project = await buildProjectToOutline('reset-concepts')
+    await generateReviewPolishAccept(project.id, 1)
+
+    const reset = await orchestrator.resetToStage(project.id, ProjectStatus.CONCEPT_GENERATED)
+    const stored = await prisma.novelProject.findUnique({
+      where: { id: project.id },
+      include: {
+        concepts: true,
+        worldSetting: true,
+        characters: true,
+        outlines: true,
+        chapters: true,
+      },
+    })
+
+    expect(reset?.status).toBe(ProjectStatus.CONCEPT_GENERATED)
+    expect(stored?.concepts.length).toBeGreaterThan(0)
+    expect(stored?.selectedConceptId).toBeNull()
+    expect(stored?.worldSetting).toBeNull()
+    expect(stored?.characters).toHaveLength(0)
+    expect(stored?.outlines).toHaveLength(0)
+    expect(stored?.chapters).toHaveLength(0)
+    expect(stored?.lastGeneratedChapterNo).toBeNull()
+    expect(stored?.lastAcceptedChapterNo).toBeNull()
+  })
+
+  it('resets to OUTLINE_GENERATED while preserving planning data and clearing chapter layers', async () => {
+    const project = await buildProjectToOutline('reset-outline')
+    await generateReviewPolishAccept(project.id, 1)
+
+    await orchestrator.resetToStage(project.id, ProjectStatus.OUTLINE_GENERATED)
+    const stored = await prisma.novelProject.findUnique({
+      where: { id: project.id },
+      include: {
+        concepts: true,
+        worldSetting: true,
+        characters: true,
+        outlines: true,
+        chapters: true,
+      },
+    })
+
+    expect(stored?.status).toBe(ProjectStatus.OUTLINE_GENERATED)
+    expect(stored?.concepts.length).toBeGreaterThan(0)
+    expect(stored?.worldSetting).toBeTruthy()
+    expect(stored?.characters.length).toBeGreaterThan(0)
+    expect(stored?.outlines.length).toBeGreaterThan(0)
+    expect(stored?.chapters).toHaveLength(0)
+    expect(stored?.lastGeneratedChapterNo).toBeNull()
+    expect(stored?.lastAcceptedChapterNo).toBeNull()
   })
 })
 

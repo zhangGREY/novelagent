@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { api, apiFetch } from "@/lib/api"
 import { toast } from "sonner"
-import type { ProjectStatus } from "@novel-agent/shared"
+import type { ProjectStatus, ResetTargetStage } from "@novel-agent/shared"
 
 // ===== Query Keys =====
 export const keys = {
@@ -306,7 +306,7 @@ export function useAcceptChapter(id: string) {
 export function useResetToStage(id: string) {
   const queryClient = qc()
   return useMutation({
-    mutationFn: (targetStage: string) => api.resetToStage(id, targetStage),
+    mutationFn: (targetStage: ResetTargetStage) => api.resetToStage(id, targetStage),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: keys.dashboard(id) })
       queryClient.invalidateQueries({ queryKey: keys.concepts(id) })

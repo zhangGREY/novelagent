@@ -13,6 +13,7 @@ import { continuationChapterGenerator } from './ContinuationChapterGenerator'
 import { reactiveGenerationLoop } from './scene/V30SceneServices'
 import { memoryPipelineService } from './MemoryPipelineService'
 import { chapterVersionService } from './ChapterVersionService'
+import { projectResetService } from './ProjectResetService'
 import { projectLock } from '../utils/projectLock'
 import { workflowRecoveryService } from './WorkflowRecoveryService'
 import { experienceEvaluationService, tensionCurveService } from './V25KnowledgeServices'
@@ -44,7 +45,7 @@ import { chapterVersionRepository } from '../repositories/ChapterVersionReposito
 import { ProjectStateGuard } from './ProjectStateGuard'
 import { AppError, ErrorCode } from '../utils/errors'
 import { logger } from '../utils/logger'
-import { prisma } from '../lib/prisma'
+import type { ResetTargetStage } from '@novel-agent/shared'
 
 export class NovelOrchestrator {
   // ─── Planning stages ───────────────────────────────────────────────
@@ -508,81 +509,10 @@ export class NovelOrchestrator {
 
   // ─── Reset to stage ────────────────────────────────────────────────
 
-  async resetToStage(projectId: string, targetStage: string) {
+  async resetToStage(projectId: string, targetStage: ResetTargetStage) {
     projectLock.acquire(projectId, 'resetToStage')
     try {
-      const project = await projectRepository.findById(projectId)
-      if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
-
-      // Use transaction for atomic data cleanup + status change
-      await prisma.$transaction(async (tx) => {
-        // Clean up downstream data based on target stage
-        // When resetting to a stage, remove all data that was generated AFTER that stage
-        const stageOrder = [
-          'INIT', 'CONCEPT_GENERATING', 'CONCEPT_GENERATED', 'CONCEPT_SELECTED',
-          'SETTING_GENERATING', 'SETTING_GENERATED', 'CHARACTER_GENERATING', 'CHARACTER_GENERATED',
-          'OUTLINE_GENERATING', 'OUTLINE_GENERATED',
-          'CHAPTER_GENERATING', 'CHAPTER_GENERATED', 'CHAPTER_REVIEWING', 'CHAPTER_REVIEWED',
-          'CHAPTER_POLISHING', 'CHAPTER_POLISHED', 'CHAPTER_POST_PROCESSING',
-          'CHAPTER_POST_PROCESSED', 'READY_FOR_NEXT_CHAPTER',
-        ]
-        const targetIndex = stageOrder.indexOf(targetStage)
-
-        // If resetting before chapter stage, delete all chapter-related data
-        if (targetIndex < stageOrder.indexOf('CHAPTER_GENERATING')) {
-          // Delete scene data
-          await tx.sceneStatePatch.deleteMany({ where: { projectId } })
-          await tx.sceneRepair.deleteMany({ where: { projectId } })
-          await tx.sceneValidation.deleteMany({ where: { projectId } })
-          await tx.sceneDraft.deleteMany({ where: { projectId } })
-          await tx.scenePlan.deleteMany({ where: { projectId } })
-          await tx.sceneLoopRun.deleteMany({ where: { projectId } })
-          await tx.chapterComposition.deleteMany({ where: { projectId } })
-          // Delete memory data
-          await tx.stateSnapshot.deleteMany({ where: { projectId } })
-          await tx.liveStateCache.deleteMany({ where: { projectId } })
-          await tx.temporalState.deleteMany({ where: { projectId } })
-          await tx.foreshadowingItem.deleteMany({ where: { projectId } })
-          await tx.characterState.deleteMany({ where: { projectId } })
-          await tx.eventLog.deleteMany({ where: { projectId } })
-          await tx.storyEvent.deleteMany({ where: { projectId } })
-          await tx.chapterSummary.deleteMany({ where: { projectId } })
-          await tx.chapterVersion.deleteMany({ where: { projectId } })
-          await tx.chapterReview.deleteMany({ where: { projectId } })
-          await tx.novelChapter.deleteMany({ where: { projectId } })
-          // Delete experience evaluations and tension curve
-          await tx.experienceEvaluation.deleteMany({ where: { projectId } })
-          await tx.tensionCurvePoint.deleteMany({ where: { projectId } })
-        }
-
-        // If resetting before outline stage, also delete outlines
-        if (targetIndex < stageOrder.indexOf('OUTLINE_GENERATING')) {
-          await tx.novelOutline.deleteMany({ where: { projectId } })
-        }
-
-        // If resetting before character stage, also delete characters
-        if (targetIndex < stageOrder.indexOf('CHARACTER_GENERATING')) {
-          await tx.characterCard.deleteMany({ where: { projectId } })
-        }
-
-        // If resetting before setting stage, also delete world setting
-        if (targetIndex < stageOrder.indexOf('SETTING_GENERATING')) {
-          await tx.worldSetting.deleteMany({ where: { projectId } })
-        }
-
-        // If resetting before concept selection, also delete concepts
-        if (targetIndex < stageOrder.indexOf('CONCEPT_SELECTED')) {
-          await tx.novelConcept.deleteMany({ where: { projectId } })
-        }
-
-        // Update project status
-        await tx.novelProject.update({
-          where: { id: projectId },
-          data: { status: targetStage, currentStage: targetStage },
-        })
-      })
-
-      return projectRepository.findById(projectId)
+      return await projectResetService.reset(projectId, targetStage)
     } finally {
       projectLock.release(projectId)
     }
