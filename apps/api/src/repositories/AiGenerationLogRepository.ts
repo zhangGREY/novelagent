@@ -23,6 +23,24 @@ export class AiGenerationLogRepository {
     })
   }
 
+  async findByProjectIdFiltered(projectId: string, filters: { stage?: string; stageIn?: string[] }, limit?: number, tx?: PrismaTransaction) {
+    const where: any = { projectId }
+    if (filters.stage) where.stage = filters.stage
+    if (filters.stageIn) where.stage = { in: filters.stageIn }
+    return (tx ?? prisma).aiGenerationLog.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      ...(limit ? { take: limit } : {}),
+    })
+  }
+
+  async findByProjectIdAndStage(projectId: string, stage: string, tx?: PrismaTransaction) {
+    return (tx ?? prisma).aiGenerationLog.findMany({
+      where: { projectId, stage },
+      orderBy: { createdAt: 'desc' },
+    })
+  }
+
   async findRecentByProject(projectId: string, take = 5, tx?: PrismaTransaction) {
     return (tx ?? prisma).aiGenerationLog.findMany({
       where: { projectId },

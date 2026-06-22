@@ -43,6 +43,7 @@ export class ForeshadowingTracker {
       content: item.content || '',
       purpose: item.purpose || null,
       relatedCharacters: JSON.stringify(item.relatedCharacters || []),
+      relatedEvents: JSON.stringify(item.relatedEvents || []),
       expectedResolveChapterNo: item.expectedResolveChapterNo || null,
       importance: item.importance || 3,
       status: 'OPEN',

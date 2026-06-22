@@ -12,6 +12,14 @@ function getTimeoutMs(stage: string): number {
   if (stage && (stage === 'outline' || stage === 'outline_extend')) {
     return Math.max(baseTimeout, 600_000)
   }
+  // Polish and review need longer timeouts for long chapters
+  if (stage && (stage === 'polish' || stage === 'polish_v25' || stage === 'review' || stage === 'review_v25')) {
+    return Math.max(baseTimeout, 360_000)
+  }
+  // Chapter generation can also be slow for long chapters
+  if (stage && stage === 'chapter') {
+    return Math.max(baseTimeout, 300_000)
+  }
   return baseTimeout
 }
 
@@ -403,7 +411,7 @@ class LLMClient {
     return withRetry(async () => {
       if (config.provider === 'openai') return this.openaiGenerate(input, startTime)
       throw new Error('Unknown LLM provider: ' + config.provider)
-    }, 1, 1000)
+    }, 2, 2000)
   }
 
   private async mockGenerate(input: LLMGenerateInput, startTime: number): Promise<LLMGenerateOutput> {

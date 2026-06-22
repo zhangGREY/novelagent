@@ -41,6 +41,19 @@ export class ForeshadowingRepository {
       data: { status: 'RESOLVED', resolvedChapterNo },
     })
   }
+
+  async updateStatus(id: string, status: string, resolvedChapterNo?: number, tx?: PrismaTransaction) {
+    const data: any = { status }
+    if (resolvedChapterNo !== undefined) data.resolvedChapterNo = resolvedChapterNo
+    return (tx ?? prisma).foreshadowingItem.update({
+      where: { id },
+      data,
+    })
+  }
+
+  async findById(id: string, tx?: PrismaTransaction) {
+    return (tx ?? prisma).foreshadowingItem.findUnique({ where: { id } })
+  }
 }
 
 export const foreshadowingRepository = new ForeshadowingRepository()

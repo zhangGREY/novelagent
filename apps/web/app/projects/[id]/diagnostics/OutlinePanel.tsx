@@ -10,25 +10,28 @@ export function OutlinePanel({ dashboard, outlines, chapters, projectId }: { das
   const missing = outlines.filter((outline) => !outline.conflict || !outline.foreshadowing || !outline.hook).slice(0, 12)
   return (
     <div className="grid gap-5">
-      <Card title="30章阶段覆盖" desc="每一批大纲都按规划、正文、接受三个层次检查。">
+      <Card title="阶段覆盖" desc="每一批大纲都按规划、正文、接受三个层次检查。">
         <div className="grid gap-3 md:grid-cols-3">
           <Metric label="已规划章节" value={dashboard.outlineProgress.plannedChapterCount} />
           <Metric label="已生成正文" value={dashboard.outlineProgress.generatedChapterCount} />
           <Metric label="已接受章节" value={dashboard.outlineProgress.acceptedChapterCount} />
         </div>
         <div className="mt-5 grid gap-3">
-          {dashboard.outlineProgress.stages.map((stage) => (
-            <div key={stage.startChapterNo} className="rounded-md border border-slate-800 bg-slate-900/60 p-4">
-              <div className="flex items-center justify-between gap-3 text-sm">
-                <span className="font-medium text-slate-100">第 {stage.startChapterNo}-{stage.endChapterNo} 章</span>
-                <span className={stage.complete ? "text-emerald-300" : "text-amber-300"}>{stage.plannedCount}/30 已规划</span>
+          {dashboard.outlineProgress.stages.map((stage) => {
+            const stageTotal = stage.endChapterNo - stage.startChapterNo + 1
+            return (
+              <div key={stage.startChapterNo} className="rounded-md border border-slate-800 bg-slate-900/60 p-4">
+                <div className="flex items-center justify-between gap-3 text-sm">
+                  <span className="font-medium text-slate-100">第 {stage.startChapterNo}-{stage.endChapterNo} 章</span>
+                  <span className={stage.complete ? "text-emerald-300" : "text-amber-300"}>{stage.plannedCount}/{stageTotal} 已规划</span>
+                </div>
+                <div className="mt-3 h-2 rounded-full bg-slate-800">
+                  <div className="h-2 rounded-full bg-indigo-500" style={{ width: `${Math.min(100, Math.round((stage.plannedCount / stageTotal) * 100))}%` }} />
+                </div>
+                <div className="mt-2 text-xs text-slate-500">正文 {stage.generatedCount} 章，已接受 {stage.acceptedCount} 章，缺大纲 {stage.missingOutlineCount} 章</div>
               </div>
-              <div className="mt-3 h-2 rounded-full bg-slate-800">
-                <div className="h-2 rounded-full bg-indigo-500" style={{ width: `${Math.min(100, Math.round((stage.plannedCount / 30) * 100))}%` }} />
-              </div>
-              <div className="mt-2 text-xs text-slate-500">正文 {stage.generatedCount} 章，已接受 {stage.acceptedCount} 章，缺大纲 {stage.missingOutlineCount} 章</div>
-            </div>
-          ))}
+            )
+          })}
         </div>
       </Card>
       <Card title="缺项大纲" desc="冲突、伏笔、钩子缺失会直接影响章节生成质量。" action={<Link href={`/projects/${projectId}/outline`} className="rounded-md border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-900">编辑大纲</Link>}>

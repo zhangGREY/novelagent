@@ -8,7 +8,7 @@ promptService.registerTemplate('foreshadowing', `你是资深小说伏笔管理�
   - 完整回收：伏笔目的已达成
   - 部分推进：伏笔有进展但未完结
   - 假回收：看似回收实则加深或反转
-- 推进伏笔：已有伏笔在本章有进展但未回收，记入 advancedItems
+  - 推进伏笔：已有伏笔在本章有进展但未回收，记入 advancedItems
 
 只输出JSON：
 {
@@ -17,6 +17,7 @@ promptService.registerTemplate('foreshadowing', `你是资深小说伏笔管理�
       "content": "新增伏笔具体内容",
       "purpose": "预期用途",
       "relatedCharacters": ["角色名"],
+      "relatedEvents": ["相关事件描述"],
       "expectedResolveChapterNo": 10,
       "importance": 3
     }

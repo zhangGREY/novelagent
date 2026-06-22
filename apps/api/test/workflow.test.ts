@@ -183,8 +183,9 @@ describe('NovelAgent V1.5 continuation and memory pipeline', () => {
     const updated = await prisma.novelProject.findUnique({ where: { id: project.id } })
 
     expect(nextChapter?.chapterNo).toBe(2)
-    expect(nextChapter?.status).toBe('CHAPTER_GENERATED')
-    expect(updated?.status).toBe('CHAPTER_GENERATED')
+    // generateNextChapter auto-reviews + polishes, so status is CHAPTER_POLISHED
+    expect(nextChapter?.status).toBe('CHAPTER_POLISHED')
+    expect(updated?.status).toBe('CHAPTER_POLISHED')
     expect(updated?.lastGeneratedChapterNo).toBe(2)
     expect(updated?.lastAcceptedChapterNo).toBe(1)
   })

@@ -1,139 +1,232 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
-import Link from "next/link"
-import { api } from "@/lib/api"
-import { getErrorMessage } from "@/lib/utils"
-import type { LLMSettingsDto, LLMSettingsTestResult } from "@novel-agent/shared"
+import { useState, useEffect } from "react"
+import { AppShell } from "@/components/layout/AppShell"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Badge } from "@/components/ui/badge"
+import { Separator } from "@/components/ui/separator"
+import { Skeleton } from "@/components/ui/skeleton"
+import { ErrorAlert } from "@/components/business/ErrorAlert"
+import { useLLMSettings, useSaveLLMSettings, useTestLLMSettings } from "@/lib/hooks"
+import { CheckCircle2, XCircle, Eye, EyeOff, Loader2, Wifi, WifiOff, Settings2 } from "lucide-react"
+import type { UpdateLLMSettingsInput } from "@novel-agent/shared"
 
 export default function SettingsPage() {
+  const { data: settings, isLoading, error, refetch } = useLLMSettings()
+  const saveMutation = useSaveLLMSettings()
+  const testMutation = useTestLLMSettings()
+
   const [provider, setProvider] = useState("mock")
   const [baseUrl, setBaseUrl] = useState("https://api.openai.com/v1")
   const [apiKey, setApiKey] = useState("")
   const [model, setModel] = useState("mock-model")
-  const [hasApiKey, setHasApiKey] = useState(false)
-  const [apiKeyMasked, setApiKeyMasked] = useState("")
   const [showKey, setShowKey] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [testing, setTesting] = useState(false)
-  const [message, setMessage] = useState("")
-  const [testResult, setTestResult] = useState<LLMSettingsTestResult | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState("")
+  const [initialized, setInitialized] = useState(false)
 
-  const loadConfig = useCallback(async () => {
-    try {
-      const cfg = await api.getLLMSettings()
-      setProvider(cfg.provider)
-      setBaseUrl(cfg.baseUrl)
+  // Initialize form from settings data (once)
+  useEffect(() => {
+    if (settings && !initialized) {
+      setProvider(settings.provider || "mock")
+      setBaseUrl(settings.baseUrl || "https://api.openai.com/v1")
+      setModel(settings.model || "mock-model")
       setApiKey("")
-      setModel(cfg.model)
-      setHasApiKey(cfg.hasApiKey)
-      setApiKeyMasked(cfg.apiKeyMasked || "")
-    } catch (e: unknown) {
-      setError(getErrorMessage(e, "加载配置失败"))
+      setInitialized(true)
     }
-    setLoading(false)
-  }, [])
+  }, [settings, initialized])
 
-  useEffect(() => { loadConfig() }, [loadConfig])
-
-  const handleSave = async () => {
-    setSaving(true)
-    setMessage("")
-    setTestResult(null)
-    try {
-      const cfg: LLMSettingsDto = await api.saveLLMSettings({ provider, baseUrl, apiKey, model })
-      setMessage("配置已保存")
-      setApiKey("")
-      setHasApiKey(cfg.hasApiKey)
-      setApiKeyMasked(cfg.apiKeyMasked || "")
-    } catch (e: unknown) {
-      setMessage(getErrorMessage(e, "保存失败"))
-    }
-    setSaving(false)
-  }
-
-  const handleTest = async () => {
-    setTesting(true)
-    setTestResult(null)
-    try {
-      const result = await api.testLLMSettings({ provider, baseUrl, apiKey, model })
-      setTestResult(result)
-    } catch (e: unknown) {
-      setTestResult({ success: false, error: getErrorMessage(e, "连接测试失败") })
-    }
-    setTesting(false)
-  }
-
-  if (loading) {
+  if (isLoading) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-500"></div>
-      </div>
+      <AppShell>
+        <div className="mx-auto max-w-2xl p-6 space-y-6">
+          <Skeleton className="h-10 w-48" />
+          <Skeleton className="h-20 w-full" />
+          <Skeleton className="h-64 w-full" />
+        </div>
+      </AppShell>
     )
   }
 
+  if (error) {
+    return (
+      <AppShell>
+        <div className="p-6">
+          <ErrorAlert message={error.message} onRetry={() => refetch()} />
+        </div>
+      </AppShell>
+    )
+  }
+
+  const hasApiKey = settings?.hasApiKey || Boolean(apiKey)
+  const isConfigured = hasApiKey && provider !== "mock"
+
+  const handleSave = () => {
+    const input: UpdateLLMSettingsInput = {
+      provider: provider || "mock",
+      baseUrl: baseUrl || undefined,
+      model: model || "mock-model",
+      ...(apiKey ? { apiKey } : {}),
+    }
+    saveMutation.mutate(input)
+  }
+
+  const handleTest = () => {
+    const input: UpdateLLMSettingsInput = {
+      provider: provider || "mock",
+      baseUrl: baseUrl || undefined,
+      model: model || "mock-model",
+      ...(apiKey ? { apiKey } : {}),
+    }
+    testMutation.mutate(input)
+  }
+
+  const testResult = testMutation.data
+
   return (
-    <div className="max-w-2xl mx-auto p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">大模型配置</h1>
-          <p className="text-sm text-slate-400 mt-1">保存后会用于所有项目生成，API 重启后仍然生效。</p>
-        </div>
-        <Link href="/projects" className="text-sm text-slate-400 hover:text-slate-200 transition">返回</Link>
-      </div>
-
-      {error && <div className="rounded-md border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200">{error}</div>}
-
-      <div className={"rounded-xl p-4 border " + (provider === "mock" || hasApiKey ? "bg-emerald-900/20 border-emerald-700/30" : "bg-amber-900/20 border-amber-700/30")}>
-        <div className="text-sm font-medium">{provider === "mock" || hasApiKey ? "模型配置可用" : "需要填写 API Key"}</div>
-        <div className="text-xs text-slate-400 mt-1">{provider} / {model} / {baseUrl}</div>
-        {apiKeyMasked && <div className="text-xs text-slate-500 mt-1">已保存 Key：{apiKeyMasked}</div>}
-      </div>
-
-      <div className="bg-slate-800/50 rounded-xl p-6 space-y-5 border border-slate-700">
-        <div>
-          <label className="block text-sm font-medium mb-2 text-slate-300">Provider</label>
-          <select value={provider} onChange={(e) => setProvider(e.target.value)} className="w-full bg-slate-700 rounded-lg px-3 py-2 text-sm border border-slate-600 focus:border-indigo-500 outline-none">
-            <option value="mock">mock</option>
-            <option value="openai">openai</option>
-          </select>
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium mb-2 text-slate-300">Base URL</label>
-          <input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://api.openai.com/v1" className="w-full bg-slate-700 rounded-lg px-3 py-2 text-sm border border-slate-600 focus:border-indigo-500 outline-none" />
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium mb-2 text-slate-300">API Key</label>
-          <div className="relative">
-            <input type={showKey ? "text" : "password"} value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={hasApiKey ? "留空则继续使用已保存的 Key" : "输入 API Key"} className="w-full bg-slate-700 rounded-lg px-3 py-2 pr-16 text-sm border border-slate-600 focus:border-indigo-500 outline-none" />
-            <button type="button" onClick={() => setShowKey(!showKey)} className="absolute right-2 top-1/2 -translate-y-1/2 px-2 py-1 text-xs text-slate-400 hover:text-slate-200 transition">{showKey ? "隐藏" : "显示"}</button>
+    <AppShell>
+      <div className="mx-auto max-w-2xl p-6 space-y-6">
+        {/* Header */}
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/15">
+            <Settings2 className="h-5 w-5 text-primary" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold">模型设置</h1>
+            <p className="text-sm text-muted-foreground">配置 AI 大模型接口，保存后用于所有项目生成</p>
           </div>
         </div>
 
-        <div>
-          <label className="block text-sm font-medium mb-2 text-slate-300">Model</label>
-          <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="gpt-4o" className="w-full bg-slate-700 rounded-lg px-3 py-2 text-sm border border-slate-600 focus:border-indigo-500 outline-none" />
-        </div>
+        {/* Status Card */}
+        <Card className={isConfigured ? "border-emerald-500/30" : "border-amber-500/30"}>
+          <CardContent className="flex items-center gap-3 pt-6">
+            {isConfigured ? (
+              <>
+                <Wifi className="h-5 w-5 text-emerald-400" />
+                <div className="flex-1">
+                  <p className="font-medium text-emerald-300">模型已配置</p>
+                  <p className="text-sm text-muted-foreground">{provider} · {model || "默认模型"} · {baseUrl}</p>
+                </div>
+                <Badge variant="success">可用</Badge>
+              </>
+            ) : (
+              <>
+                <WifiOff className="h-5 w-5 text-amber-400" />
+                <div className="flex-1">
+                  <p className="font-medium text-amber-300">模型未配置</p>
+                  <p className="text-sm text-muted-foreground">当前使用 Mock 模式，不会调用真实 AI</p>
+                </div>
+                <Badge variant="warning">Mock</Badge>
+              </>
+            )}
+          </CardContent>
+        </Card>
 
-        {message && (
-          <p className={message === "配置已保存" ? "text-green-400 text-sm" : "text-red-400 text-sm"}>{message}</p>
-        )}
+        {/* Settings Form */}
+        <Card>
+          <CardHeader>
+            <CardTitle>接口配置</CardTitle>
+            <CardDescription>支持 OpenAI 兼容接口（如 DeepSeek、通义千问等）</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            <div className="space-y-2">
+              <Label>接口类型</Label>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant={provider === "mock" ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setProvider("mock")}
+                >
+                  Mock (测试)
+                </Button>
+                <Button
+                  type="button"
+                  variant={provider === "openai" ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setProvider("openai")}
+                >
+                  OpenAI 兼容
+                </Button>
+              </div>
+            </div>
 
-        <div className="flex gap-3">
-          <button type="button" onClick={handleSave} disabled={saving} className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-600 rounded-lg text-sm font-medium transition">{saving ? "保存中..." : "保存配置"}</button>
-          <button type="button" onClick={handleTest} disabled={testing} className="flex-1 py-2.5 bg-slate-700 hover:bg-slate-600 disabled:bg-slate-600 border border-slate-600 rounded-lg text-sm font-medium transition">{testing ? "测试中..." : "测试连接"}</button>
-        </div>
+            {provider === "openai" && (
+              <>
+                <div className="space-y-2">
+                  <Label htmlFor="baseUrl">接口地址</Label>
+                  <Input
+                    id="baseUrl"
+                    value={baseUrl}
+                    onChange={(e) => setBaseUrl(e.target.value)}
+                    placeholder="https://api.openai.com/v1"
+                  />
+                  <p className="text-xs text-muted-foreground">OpenAI 兼容的 API Base URL</p>
+                </div>
 
-        {testResult && (
-          <div className={"rounded-lg p-4 text-sm " + (testResult.success ? "bg-green-900/20 border border-green-700/30 text-green-400" : "bg-red-900/20 border border-red-700/30 text-red-400")}>
-            {testResult.success ? "连接成功（" + testResult.provider + " / " + testResult.model + "）" : "连接失败: " + testResult.error}
-          </div>
-        )}
+                <div className="space-y-2">
+                  <Label htmlFor="apiKey">API Key</Label>
+                  <div className="flex gap-2">
+                    <Input
+                      id="apiKey"
+                      type={showKey ? "text" : "password"}
+                      value={apiKey}
+                      onChange={(e) => setApiKey(e.target.value)}
+                      placeholder={settings?.hasApiKey ? "已配置，留空保持不变" : "输入 API Key"}
+                      className="flex-1"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      onClick={() => setShowKey(!showKey)}
+                    >
+                      {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="model">模型名称</Label>
+                  <Input
+                    id="model"
+                    value={model}
+                    onChange={(e) => setModel(e.target.value)}
+                    placeholder="例如：deepseek-chat, gpt-4o-mini"
+                  />
+                </div>
+              </>
+            )}
+
+            <Separator />
+
+            {/* Test Result */}
+            {testResult && (
+              <div className={`flex items-center gap-2 rounded-lg p-3 text-sm ${testResult.success ? "bg-emerald-500/10 text-emerald-300 border border-emerald-500/30" : "bg-destructive/10 text-destructive border border-destructive/30"}`}>
+                {testResult.success ? <CheckCircle2 className="h-4 w-4" /> : <XCircle className="h-4 w-4" />}
+                <span>
+                  {testResult.success
+                    ? `连接成功 (${testResult.provider} / ${testResult.model})`
+                    : `连接失败: ${testResult.error || "未知错误"}`}
+                </span>
+              </div>
+            )}
+
+            {/* Actions */}
+            <div className="flex gap-3">
+              <Button onClick={handleSave} loading={saveMutation.isPending} disabled={saveMutation.isPending}>
+                保存配置
+              </Button>
+              {provider === "openai" && (
+                <Button variant="outline" onClick={handleTest} loading={testMutation.isPending} disabled={testMutation.isPending}>
+                  测试连接
+                </Button>
+              )}
+            </div>
+          </CardContent>
+        </Card>
       </div>
-    </div>
+    </AppShell>
   )
 }

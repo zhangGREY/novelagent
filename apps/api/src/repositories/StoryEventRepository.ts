@@ -25,6 +25,17 @@ export class StoryEventRepository {
     return (tx ?? prisma).storyEvent.count({ where: { projectId } })
   }
 
+  async markResolved(id: string, tx?: PrismaTransaction) {
+    return (tx ?? prisma).storyEvent.update({
+      where: { id },
+      data: { isResolved: true },
+    })
+  }
+
+  async findById(id: string, tx?: PrismaTransaction) {
+    return (tx ?? prisma).storyEvent.findUnique({ where: { id } })
+  }
+
   async createMany(projectId: string, chapterNo: number, events: any[], tx?: PrismaTransaction) {
     const client = tx ?? prisma
     const created = []

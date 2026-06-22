@@ -596,6 +596,7 @@ export interface StoryEventDto {
   cause?: string
   consequence?: string
   importance: number
+  isResolved?: boolean
   createdAt: string
 }
 

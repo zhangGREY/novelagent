@@ -127,6 +127,7 @@ function getNextAction(input: {
   targetChapterNo: number
   hasTargetOutline: boolean
   recoverableFailure?: { inferredStatus: string; reason: string; chapterNo?: number }
+  latestChapterStatus?: string
 }): NextBestAction {
   const { project } = input
   if (!input.modelReady) {
@@ -187,6 +188,22 @@ function getNextAction(input: {
     })
   }
   if (project.status === 'READY_FOR_NEXT_CHAPTER') {
+    // Check if latest chapter hasn't been reviewed/polished/accepted yet
+    if (input.latestChapterStatus === 'CHAPTER_GENERATED') {
+      return action('REVIEW_CHAPTER', '自检当前章节', '最新章节已生成但未自检，先完成自检、润色和接受。', true, undefined, {
+        chapterNo: input.currentChapterNo,
+      })
+    }
+    if (input.latestChapterStatus === 'CHAPTER_REVIEWED') {
+      return action('POLISH_CHAPTER', '润色当前章节', '最新章节已自检但未润色，先润色再接受。', true, undefined, {
+        chapterNo: input.currentChapterNo,
+      })
+    }
+    if (input.latestChapterStatus === 'CHAPTER_POLISHED') {
+      return action('ACCEPT_CHAPTER', '接受并写入记忆', '最新章节已润色但未接受，先接受再继续。', true, undefined, {
+        chapterNo: input.currentChapterNo,
+      })
+    }
     if (!input.hasTargetOutline) {
       return action('EXTEND_OUTLINE', '扩展后续大纲', '下一章还没有大纲，请先生成下一批章节路线，再继续正文。', true, undefined, {
         startChapterNo: input.targetChapterNo,
@@ -514,6 +531,7 @@ export class DashboardService {
       targetChapterNo,
       hasTargetOutline: Boolean(nextOutline),
       recoverableFailure,
+      latestChapterStatus: currentChapter?.status,
     })
 
     const hasMemory = summaryCount + eventCount + characterStateCount + openForeshadowingItems.length + resolvedForeshadowingCount > 0

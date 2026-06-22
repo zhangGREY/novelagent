@@ -36,7 +36,6 @@ function buildKnowledgeContext(ctx: any) {
 
 export class ReviewGenerator {
   async generate(projectId: string, chapterNo: number) {
-    await projectRepository.updateStatus(projectId, 'CHAPTER_REVIEWING', 'CHAPTER_REVIEWING')
     try {
       let ctx: any
       let stage = 'review'
@@ -89,6 +88,11 @@ export class ReviewGenerator {
         if (data.checks) {
           for (const [key, col] of Object.entries(checkMap)) {
             if (data.checks[key]) dbData[col] = JSON.stringify(data.checks[key])
+          }
+        } else {
+          // LLM may return dimension scores at top level instead of nested under checks
+          for (const [key, col] of Object.entries(checkMap)) {
+            if (data[key]) dbData[col] = JSON.stringify(data[key])
           }
         }
         for (const key of JSON_FIELDS) {

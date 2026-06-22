@@ -76,10 +76,7 @@ export class OutlineGenerator {
       throw new AppError(ErrorCode.VALIDATION_ERROR, 'startChapterNo must be positive', 400)
     }
 
-    const stageEndChapterNo = Math.ceil(startChapterNo / DEFAULT_BATCH_SIZE) * DEFAULT_BATCH_SIZE
-    const count = startChapterNo <= maxOutlineChapterNo + 1
-      ? Math.min(requestedCount, stageEndChapterNo - startChapterNo + 1)
-      : requestedCount
+    const count = requestedCount
     const endChapterNo = startChapterNo + count - 1
     await this.fillOutlineRange(projectId, startChapterNo, count, 'outline_extend')
     const outlines = await outlineRepository.findByProjectId(projectId)

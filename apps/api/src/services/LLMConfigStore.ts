@@ -1,5 +1,5 @@
-import { llmSettingsRepository } from '../repositories/LLMSettingsRepository'
-import type { LLMSettingsDto, LLMSettingsTestInput, LLMSettingsTestResult, UpdateLLMSettingsInput } from '@novel-agent/shared'
+import { prisma } from '../lib/prisma'
+import { logger } from '../utils/logger'
 
 export interface LLMConfig {
   provider: string   // 'mock' | 'openai'
@@ -8,40 +8,25 @@ export interface LLMConfig {
   baseUrl: string
 }
 
-const DEFAULT_SETTINGS_ID = 'default'
-
-function maskApiKey(apiKey: string) {
-  if (!apiKey) return undefined
-  return apiKey.length > 8 ? '****' + apiKey.slice(-4) : '****'
-}
-
 class LLMConfigStore {
   private config: LLMConfig
-  private loaded = false
-  private ensurePromise: Promise<void> | null = null
+  private dbLoaded = false
 
   constructor() {
+    // Initialize from process.env as fallback; will be overwritten by DB load if available
     this.config = {
       provider: process.env.LLM_PROVIDER || 'mock',
       model: process.env.LLM_MODEL || 'mock-model',
       apiKey: process.env.OPENAI_API_KEY || '',
       baseUrl: process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
     }
+    // Async load from DB — fire and forget; config will be updated once DB is ready
+    this.loadFromDb()
   }
 
-  private applyEnv(config: LLMConfig) {
-    process.env.LLM_PROVIDER = config.provider
-    process.env.LLM_MODEL = config.model
-    process.env.OPENAI_API_KEY = config.apiKey
-    process.env.OPENAI_BASE_URL = config.baseUrl
-  }
-
-  private async ensureLoaded() {
-    if (this.loaded) return
-    if (this.ensurePromise) return this.ensurePromise
-    this.ensurePromise = (async () => {
-      await llmSettingsRepository.ensureTable()
-      const row = await llmSettingsRepository.findById(DEFAULT_SETTINGS_ID)
+  private async loadFromDb(): Promise<void> {
+    try {
+      const row = await prisma.lLMSettings.findUnique({ where: { id: 'default' } })
       if (row) {
         this.config = {
           provider: row.provider,
@@ -49,86 +34,119 @@ class LLMConfigStore {
           apiKey: row.apiKey,
           baseUrl: row.baseUrl,
         }
-      } else {
-        await llmSettingsRepository.upsert(
-          DEFAULT_SETTINGS_ID,
-          this.config.provider,
-          this.config.model,
-          this.config.apiKey,
-          this.config.baseUrl,
-        )
+        this.syncToEnv()
+        logger.info('LLM config loaded from database')
       }
-      this.applyEnv(this.config)
-      this.loaded = true
-      this.ensurePromise = null
-    })()
-    return this.ensurePromise
+      this.dbLoaded = true
+    } catch (e) {
+      // DB may not be ready yet (e.g., during migration). Fall back to env vars.
+      logger.warn('Could not load LLM config from DB, using env vars: ' + String(e))
+    }
+  }
+
+  private syncToEnv(): void {
+    process.env.LLM_PROVIDER = this.config.provider
+    process.env.LLM_MODEL = this.config.model
+    process.env.OPENAI_API_KEY = this.config.apiKey
+    process.env.OPENAI_BASE_URL = this.config.baseUrl
+  }
+
+  private maskApiKey(key: string): string {
+    if (!key || key.length < 8) return key ? '****' : ''
+    return key.substring(0, 4) + '****' + key.substring(key.length - 4)
   }
 
   getConfig(): LLMConfig {
     return { ...this.config }
   }
 
-  async getSettings(): Promise<LLMSettingsDto> {
-    await this.ensureLoaded()
-    return this.toDto(this.config)
-  }
-
+  /** Returns the active config, ensuring DB is loaded first */
   async getActiveConfig(): Promise<LLMConfig> {
-    await this.ensureLoaded()
-    return this.getConfig()
+    if (!this.dbLoaded) await this.loadFromDb()
+    return { ...this.config }
   }
 
-  private normalize(partial: UpdateLLMSettingsInput, base: LLMConfig) {
-    const next = { ...base }
-    if (partial.provider !== undefined) next.provider = partial.provider.trim() || base.provider
-    if (partial.model !== undefined) next.model = partial.model.trim() || base.model
-    if (partial.baseUrl !== undefined) next.baseUrl = partial.baseUrl.trim().replace(/\/+$/, '') || base.baseUrl
-    if (partial.apiKey !== undefined && partial.apiKey.trim() && !partial.apiKey.startsWith('****')) next.apiKey = partial.apiKey.trim()
-    return next
-  }
-
-  private toDto(config: LLMConfig, updatedAt?: Date): LLMSettingsDto {
+  /** Returns the settings DTO for the API (with masked apiKey) */
+  async getSettings(): Promise<{ provider: string; model: string; baseUrl: string; hasApiKey: boolean; apiKeyMasked?: string; updatedAt?: string }> {
+    // Ensure DB is loaded before reading, then serve from memory
+    if (!this.dbLoaded) await this.loadFromDb()
+    let updatedAt: string | undefined
+    try {
+      const row = await prisma.lLMSettings.findUnique({ where: { id: 'default' } })
+      updatedAt = row?.updatedAt?.toISOString?.() || undefined
+    } catch { /* ignore if DB not available */ }
     return {
-      provider: config.provider,
-      model: config.model,
-      baseUrl: config.baseUrl,
-      hasApiKey: !!config.apiKey,
-      apiKeyMasked: maskApiKey(config.apiKey),
-      updatedAt: updatedAt?.toISOString(),
+      provider: this.config.provider,
+      model: this.config.model,
+      baseUrl: this.config.baseUrl,
+      hasApiKey: !!this.config.apiKey,
+      apiKeyMasked: this.maskApiKey(this.config.apiKey),
+      updatedAt,
     }
   }
 
-  async setConfig(partial: UpdateLLMSettingsInput): Promise<LLMSettingsDto> {
-    await this.ensureLoaded()
-    const next = this.normalize(partial, this.config)
-    const row = await llmSettingsRepository.upsert(
-      DEFAULT_SETTINGS_ID,
-      next.provider,
-      next.model,
-      next.apiKey,
-      next.baseUrl,
-    )
-    this.config = { provider: row.provider, model: row.model, apiKey: row.apiKey, baseUrl: row.baseUrl }
-    this.applyEnv(this.config)
-    return this.toDto(this.config, row.updatedAt ? new Date(row.updatedAt) : undefined)
+  async setConfig(partial: { provider?: string; model?: string; apiKey?: string; baseUrl?: string }): Promise<{ provider: string; model: string; baseUrl: string; hasApiKey: boolean; apiKeyMasked?: string }> {
+    // If apiKey starts with ****, it's a masked value — don't overwrite the real key
+    if (partial.apiKey && partial.apiKey.includes('****')) {
+      delete partial.apiKey
+    }
+
+    if (partial.provider !== undefined) this.config.provider = partial.provider
+    if (partial.model !== undefined) this.config.model = partial.model
+    if (partial.apiKey !== undefined) this.config.apiKey = partial.apiKey
+    if (partial.baseUrl !== undefined) this.config.baseUrl = partial.baseUrl
+
+    // Persist to DB
+    try {
+      await prisma.lLMSettings.upsert({
+        where: { id: 'default' },
+        update: {
+          provider: this.config.provider,
+          model: this.config.model,
+          apiKey: this.config.apiKey,
+          baseUrl: this.config.baseUrl,
+        },
+        create: {
+          id: 'default',
+          provider: this.config.provider,
+          model: this.config.model,
+          apiKey: this.config.apiKey,
+          baseUrl: this.config.baseUrl,
+        },
+      })
+      logger.info('LLM config persisted to database')
+    } catch (e) {
+      logger.error('Failed to persist LLM config to DB: ' + String(e))
+    }
+
+    // Sync to process.env
+    this.syncToEnv()
+
+    return {
+      provider: this.config.provider,
+      model: this.config.model,
+      baseUrl: this.config.baseUrl,
+      hasApiKey: !!this.config.apiKey,
+      apiKeyMasked: this.maskApiKey(this.config.apiKey),
+    }
   }
 
-  /** Test the current config by making a simple API call */
-  async testConfig(input?: LLMSettingsTestInput): Promise<LLMSettingsTestResult> {
-    await this.ensureLoaded()
-    const testConfig = input ? this.normalize(input, this.config) : this.config
-    if (testConfig.provider === 'mock') return { success: true, model: testConfig.model || 'mock-model', provider: 'mock' }
-    if (!testConfig.apiKey) return { success: false, error: 'API Key is required for openai provider', model: testConfig.model, provider: testConfig.provider }
+  /** Test the config — optionally with a temporary override */
+  async testConfig(override?: { provider?: string; model?: string; apiKey?: string; baseUrl?: string }): Promise<{ success: boolean; error?: string; model?: string; provider?: string }> {
+    const testProvider = override?.provider || this.config.provider
+    const testModel = override?.model || this.config.model
+    const testApiKey = override?.apiKey || this.config.apiKey
+    const testBaseUrl = override?.baseUrl || this.config.baseUrl
+
+    if (testProvider === 'mock') return { success: true, model: 'mock-model', provider: 'mock' }
     try {
-      const response = await fetch(testConfig.baseUrl + '/models', {
-        headers: { Authorization: 'Bearer ' + testConfig.apiKey },
+      const response = await fetch(testBaseUrl + '/models', {
+        headers: { Authorization: 'Bearer ' + testApiKey },
       })
-      if (!response.ok) return { success: false, error: 'API returned ' + response.status }
-      await response.json()
-      return { success: true, model: testConfig.model, provider: testConfig.provider }
+      if (!response.ok) return { success: false, error: 'API returned ' + response.status, provider: testProvider }
+      return { success: true, model: testModel, provider: testProvider }
     } catch (e: any) {
-      return { success: false, error: e.message, model: testConfig.model, provider: testConfig.provider }
+      return { success: false, error: e.message, provider: testProvider }
     }
   }
 }

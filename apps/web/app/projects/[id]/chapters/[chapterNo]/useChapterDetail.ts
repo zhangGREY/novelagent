@@ -43,9 +43,11 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
   const [showVersions, setShowVersions] = useState(false)
   const [viewMode, setViewMode] = useState<'single' | 'compare'>('single')
   const [batchProgress, setBatchProgress] = useState<{ target: number; completed: number; message: string } | null>(null)
+  const [batchConfirmCount, setBatchConfirmCount] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [generating, setGenerating] = useState('')
   const [error, setError] = useState('')
+  const [generationMode, setGenerationMode] = useState<{ recommendedMode: 'normal' | 'scene'; label: string; reasons: string[]; chapterNo: number } | null>(null)
 
   const loadingRef = useRef(false)
 
@@ -96,6 +98,19 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
 
   useEffect(() => { load() }, [load])
 
+  // Load generation mode recommendation when ready for next chapter
+  useEffect(() => {
+    if (project?.status !== 'READY_FOR_NEXT_CHAPTER') {
+      setGenerationMode(null)
+      return
+    }
+    let cancelled = false
+    apiFetch<any>('/projects/' + projectId + '/dashboard')
+      .then((data) => { if (!cancelled && data?.generationMode) setGenerationMode(data.generationMode) })
+      .catch(() => { /* non-critical */ })
+    return () => { cancelled = true }
+  }, [project?.status, projectId])
+
   useEffect(() => {
     if (generating !== 'scene-loop' && generating !== 'accept' && generating !== 'accept-original') return
     const interval = setInterval(() => {
@@ -105,8 +120,38 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
   }, [generating, load])
 
   const handleAction = async (action: string) => {
-    const currentProjectStatus = project?.status || chapter?.status || ''
-    if (action === 'review' && currentProjectStatus === 'FAILED' && chapter?.status === 'CHAPTER_GENERATED') {
+    const chapterStatus = chapter?.status || ''
+    // Recover from stuck transient states (e.g. CHAPTER_REVIEWING after process crash)
+    if (action === 'recover') {
+      setGenerating('recover')
+      setError('')
+      try {
+        const recovery = await api.recoverWorkflowState(projectId)
+        await load()
+        // After recovery, automatically trigger the next step based on inferred status
+        const inferred = (recovery as any)?.inferredStatus || ''
+        if (inferred === 'CHAPTER_GENERATED') {
+          // Review was interrupted — re-trigger review
+          await apiFetch<PostProcessResult>('/projects/' + projectId + '/chapters/' + chapterNo + '/review', { method: 'POST' })
+        } else if (inferred === 'CHAPTER_REVIEWED') {
+          // Polish was interrupted — re-trigger polish
+          await apiFetch<PostProcessResult>('/projects/' + projectId + '/chapters/' + chapterNo + '/polish', { method: 'POST' })
+        }
+        await load()
+      } catch (e: unknown) {
+        setError(getErrorMessage(e, '恢复流程失败'))
+      } finally {
+        setGenerating('')
+      }
+      return
+    }
+    const busyStates = ['CHAPTER_REVIEWING', 'CHAPTER_POLISHING', 'CHAPTER_POST_PROCESSING', 'CHAPTER_GENERATING']
+    if (busyStates.includes(project?.status || '')) {
+      setError('项目正在处理中，请稍候再试。')
+      await load()
+      return
+    }
+    if (action === 'review' && chapterStatus === 'CHAPTER_GENERATED' && project?.status === 'FAILED') {
       setGenerating('recover-review')
       setError('')
       try {
@@ -120,22 +165,22 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
       }
       return
     }
-    if (action === 'review' && currentProjectStatus !== 'CHAPTER_GENERATED') {
-      setError(currentProjectStatus === 'CHAPTER_REVIEWED' ? '本章已经完成自检，请继续润色优化。' : '当前状态不能自检，请回到工作台查看推荐下一步。')
+    if (action === 'review' && chapterStatus !== 'CHAPTER_GENERATED' && chapterStatus !== 'CHAPTER_REVIEWED') {
+      setError('当前状态不能自检，请回到工作台查看推荐下一步。')
       await load()
       return
     }
-    if (action === 'polish' && !['CHAPTER_REVIEWED', 'CHAPTER_POLISHED', 'CHAPTER_POLISHING'].includes(currentProjectStatus)) {
-      setError(currentProjectStatus === 'CHAPTER_POLISHED' ? '本章已经完成润色，请继续接受优化版。' : currentProjectStatus === 'CHAPTER_POLISHING' ? '润色正在进行中，请稍候。' : '当前状态不能润色，请先完成自检。')
+    if (action === 'polish' && chapterStatus !== 'CHAPTER_REVIEWED') {
+      setError(chapterStatus === 'CHAPTER_POLISHED' ? '本章已经完成润色，请继续接受优化版。' : chapterStatus === 'CHAPTER_POLISHING' ? '润色正在进行中，请稍候。' : '当前状态不能润色，请先完成自检。')
       await load()
       return
     }
-    if (action === 'accept' && currentProjectStatus !== 'CHAPTER_POLISHED') {
-      setError(currentProjectStatus === 'READY_FOR_NEXT_CHAPTER' ? '本章已经接受完成，可以生成下一章。' : currentProjectStatus === 'CHAPTER_POLISHING' ? '润色尚未完成，请等待润色结束后再接受。' : '当前状态不能接受，请先完成润色。')
+    if (action === 'accept' && chapterStatus !== 'CHAPTER_POLISHED') {
+      setError(['READY_FOR_NEXT_CHAPTER', 'FINAL'].includes(chapterStatus) ? '本章已经接受完成，可以生成下一章。' : chapterStatus === 'CHAPTER_POLISHING' ? '润色尚未完成，请等待润色结束后再接受。' : '当前状态不能接受，请先完成润色。')
       await load()
       return
     }
-    if (action === 'accept-original' && !['CHAPTER_REVIEWED', 'CHAPTER_POLISHED', 'CHAPTER_POLISHING'].includes(currentProjectStatus)) {
+    if (action === 'accept-original' && !['CHAPTER_REVIEWED', 'CHAPTER_POLISHED', 'CHAPTER_POLISHING'].includes(chapterStatus)) {
       setError('当前状态不能接受原文，请先生成并自检章节。')
       await load()
       return
@@ -143,7 +188,7 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
     setGenerating(action)
     setError('')
     try {
-      const result = await apiFetch<PostProcessResult>('/projects/' + projectId + '/chapters/' + chapterNo + '/' + action, { method: 'POST' })
+      const result = await apiFetch<PostProcessResult>('/projects/' + projectId + '/chapters/' + chapterNo + '/' + action, { method: 'POST', timeoutMs: 600_000 })
       if (action === 'accept' && result?.pipelineResult) setPipelineResult(result.pipelineResult)
       await load()
     } catch (e: unknown) {
@@ -196,8 +241,14 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
     }
   }
 
-  const handleBatchGenerate = async (count: number) => {
-    if (!confirm('批量生成 ' + count + ' 章会自动自检、润色并接受每章。是否继续？')) return
+  const requestBatchGenerate = (count: number) => {
+    setBatchConfirmCount(count)
+  }
+
+  const confirmBatchGenerate = async () => {
+    const count = batchConfirmCount
+    if (!count) return
+    setBatchConfirmCount(null)
     setGenerating('batch-' + count)
     setError('')
     setBatchProgress({ target: count, completed: 0, message: '服务端正在按顺序生成、自检、润色并接受章节。' })
@@ -299,46 +350,16 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
   }
 
   return {
-    chapter,
-    project,
-    allChapters,
-    versions,
-    experienceEvaluation,
-    scenePlans,
-    sceneDrafts,
-    sceneLoopRuns,
-    sceneComposition,
-    sceneDetails,
-    expandedSceneNo,
-    reviewData,
-    polishedReviewData,
-    polishData,
-    pipelineResult,
-    restoreConfirm,
-    showVersions,
-    viewMode,
-    batchProgress,
-    loading,
-    generating,
-    error,
-    setRestoreConfirm,
-    setShowVersions,
-    setViewMode,
-    setExpandedSceneNo,
-    setPipelineResult,
-    setError,
-    load,
-    handleAction,
-    handleReviewPolished,
-    handleRetryPostProcess,
-    handleGenerateNext,
-    handleBatchGenerate,
-    handleExperienceEvaluate,
-    handleSceneLoop,
-    handlePlanScenes,
-    loadSceneDetail,
-    handleSceneAction,
-    handleComposeScenes,
-    handleRestoreVersion,
+    chapter, project, allChapters, versions, experienceEvaluation,
+    scenePlans, sceneDrafts, sceneLoopRuns, sceneComposition,
+    sceneDetails, expandedSceneNo, reviewData, polishedReviewData,
+    polishData, pipelineResult, restoreConfirm, showVersions,
+    viewMode, batchProgress, batchConfirmCount, loading, generating, error, generationMode,
+    setRestoreConfirm, setShowVersions, setViewMode, setExpandedSceneNo,
+    setPipelineResult, setBatchConfirmCount, setError, load,
+    handleAction, handleReviewPolished, handleRetryPostProcess,
+    handleGenerateNext, requestBatchGenerate, confirmBatchGenerate, handleExperienceEvaluate,
+    handleSceneLoop, handlePlanScenes, loadSceneDetail,
+    handleSceneAction, handleComposeScenes, handleRestoreVersion,
   }
 }

@@ -25,7 +25,6 @@ function buildKnowledgeContext(ctx: any) {
 
 export class PolishGenerator {
   async generate(projectId: string, chapterNo: number) {
-    await projectRepository.updateStatus(projectId, 'CHAPTER_POLISHING', 'CHAPTER_POLISHING')
     try {
       let ctx: any
       let stage = 'polish'

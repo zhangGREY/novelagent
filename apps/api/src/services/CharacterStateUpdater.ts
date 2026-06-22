@@ -1,3 +1,4 @@
+import { prisma } from '../lib/prisma'
 import { llmClient } from './LLMClient'
 import { promptService } from './PromptService'
 import { characterStateRepository } from '../repositories/CharacterStateRepository'
@@ -40,6 +41,7 @@ export class CharacterStateUpdater {
     const data = parsed.parsed as any
     const states = (data.states || []).map((s: any) => ({
       characterName: s.characterName || '',
+      characterId: null as string | null, // will be resolved below
       location: s.location || null,
       physicalStatus: s.physicalStatus || null,
       powerLevel: s.powerLevel || null,
@@ -50,6 +52,16 @@ export class CharacterStateUpdater {
       injuriesOrLimits: JSON.stringify(s.injuriesOrLimits || []),
       recentActions: JSON.stringify(s.recentActions || []),
     }))
+
+    // Resolve characterId from CharacterCard table
+    for (const state of states) {
+      if (state.characterName) {
+        const character = await prisma.characterCard.findFirst({
+          where: { projectId, name: state.characterName },
+        })
+        state.characterId = character?.id || null
+      }
+    }
 
     await characterStateRepository.createMany(projectId, chapterNo, states)
     await aiLogRepository.create({
