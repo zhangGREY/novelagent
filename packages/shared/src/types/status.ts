@@ -23,8 +23,33 @@ export enum ProjectStatus {
   FAILED = "FAILED",
 }
 
-// State transition map: action -> allowed source statuses
-export const STATE_TRANSITIONS: Record<string, string[]> = {
+export const STATUS_TRANSITIONS: Record<ProjectStatus, readonly ProjectStatus[]> = {
+  [ProjectStatus.INIT]: [ProjectStatus.CONCEPT_GENERATING, ProjectStatus.FAILED],
+  [ProjectStatus.CONCEPT_GENERATING]: [ProjectStatus.CONCEPT_GENERATED, ProjectStatus.FAILED, ProjectStatus.CONCEPT_GENERATING],
+  [ProjectStatus.CONCEPT_GENERATED]: [ProjectStatus.CONCEPT_SELECTED, ProjectStatus.FAILED],
+  [ProjectStatus.CONCEPT_SELECTED]: [ProjectStatus.SETTING_GENERATING, ProjectStatus.FAILED],
+  [ProjectStatus.SETTING_GENERATING]: [ProjectStatus.SETTING_GENERATED, ProjectStatus.FAILED, ProjectStatus.SETTING_GENERATING],
+  [ProjectStatus.SETTING_GENERATED]: [ProjectStatus.CHARACTER_GENERATING, ProjectStatus.FAILED],
+  [ProjectStatus.CHARACTER_GENERATING]: [ProjectStatus.CHARACTER_GENERATED, ProjectStatus.FAILED, ProjectStatus.CHARACTER_GENERATING],
+  [ProjectStatus.CHARACTER_GENERATED]: [ProjectStatus.OUTLINE_GENERATING, ProjectStatus.FAILED],
+  [ProjectStatus.OUTLINE_GENERATING]: [ProjectStatus.OUTLINE_GENERATED, ProjectStatus.FAILED, ProjectStatus.OUTLINE_GENERATING],
+  [ProjectStatus.OUTLINE_GENERATED]: [ProjectStatus.CHAPTER_GENERATING, ProjectStatus.FAILED],
+  [ProjectStatus.CHAPTER_GENERATING]: [ProjectStatus.CHAPTER_GENERATED, ProjectStatus.FAILED, ProjectStatus.CHAPTER_GENERATING],
+  [ProjectStatus.CHAPTER_GENERATED]: [ProjectStatus.CHAPTER_REVIEWING, ProjectStatus.FAILED],
+  [ProjectStatus.CHAPTER_REVIEWING]: [ProjectStatus.CHAPTER_REVIEWED, ProjectStatus.FAILED, ProjectStatus.CHAPTER_REVIEWING],
+  [ProjectStatus.CHAPTER_REVIEWED]: [ProjectStatus.CHAPTER_POLISHING, ProjectStatus.CHAPTER_REVIEWING, ProjectStatus.FAILED],
+  [ProjectStatus.CHAPTER_POLISHING]: [ProjectStatus.CHAPTER_POLISHED, ProjectStatus.FAILED, ProjectStatus.CHAPTER_POLISHING],
+  [ProjectStatus.CHAPTER_POLISHED]: [ProjectStatus.CHAPTER_POST_PROCESSING],
+  [ProjectStatus.CHAPTER_POST_PROCESSING]: [ProjectStatus.CHAPTER_POST_PROCESSED, ProjectStatus.CHAPTER_POST_PROCESSING_FAILED],
+  [ProjectStatus.CHAPTER_POST_PROCESSING_FAILED]: [ProjectStatus.CHAPTER_POST_PROCESSING],
+  [ProjectStatus.CHAPTER_POST_PROCESSED]: [ProjectStatus.READY_FOR_NEXT_CHAPTER],
+  [ProjectStatus.BATCH_GENERATING]: [ProjectStatus.READY_FOR_NEXT_CHAPTER, ProjectStatus.FAILED],
+  [ProjectStatus.READY_FOR_NEXT_CHAPTER]: [ProjectStatus.CHAPTER_GENERATING, ProjectStatus.BATCH_GENERATING, ProjectStatus.FAILED],
+  [ProjectStatus.FAILED]: [ProjectStatus.INIT, ProjectStatus.CONCEPT_GENERATING],
+}
+
+// Action -> allowed source statuses
+export const ACTION_SOURCE_STATUSES: Record<string, readonly ProjectStatus[]> = {
   generateConcepts: [ProjectStatus.INIT, ProjectStatus.FAILED],
   selectConcept: [ProjectStatus.CONCEPT_GENERATED],
   generateSetting: [ProjectStatus.CONCEPT_SELECTED],
@@ -47,22 +72,45 @@ export const STATE_TRANSITIONS: Record<string, string[]> = {
   resetToSettingGenerated: [ProjectStatus.SETTING_GENERATED, ProjectStatus.CHARACTER_GENERATED, ProjectStatus.OUTLINE_GENERATED],
   resetToCharacterGenerated: [ProjectStatus.CHARACTER_GENERATED, ProjectStatus.OUTLINE_GENERATED, ProjectStatus.READY_FOR_NEXT_CHAPTER],
   resetToOutlineGenerated: [ProjectStatus.OUTLINE_GENERATED, ProjectStatus.READY_FOR_NEXT_CHAPTER],
-  resetToReadyForNextChapter: [ProjectStatus.READY_FOR_NEXT_CHAPTER],
   resetToInit: [ProjectStatus.INIT, ProjectStatus.CONCEPT_GENERATED, ProjectStatus.CONCEPT_SELECTED, ProjectStatus.SETTING_GENERATED, ProjectStatus.CHARACTER_GENERATED, ProjectStatus.OUTLINE_GENERATED, ProjectStatus.FAILED],
 }
 
-// Get all allowed actions from a given status
-export function getAllowedActions(status: string): string[] {
-  const actions: string[] = []
-  for (const [action, allowedStatuses] of Object.entries(STATE_TRANSITIONS)) {
-    if (allowedStatuses.includes(status)) actions.push(action)
-  }
-  return actions
+/** Backward-compatible action -> source status map. */
+export const STATE_TRANSITIONS = ACTION_SOURCE_STATUSES
+
+export const RESET_TARGET_STAGES = [
+  ProjectStatus.INIT,
+  ProjectStatus.CONCEPT_GENERATED,
+  ProjectStatus.CONCEPT_SELECTED,
+  ProjectStatus.SETTING_GENERATED,
+  ProjectStatus.CHARACTER_GENERATED,
+  ProjectStatus.OUTLINE_GENERATED,
+] as const
+
+export type ResetTargetStage = typeof RESET_TARGET_STAGES[number]
+
+export function isProjectStatus(value: string): value is ProjectStatus {
+  return Object.values(ProjectStatus).includes(value as ProjectStatus)
 }
 
-// Alias kept for workflow UIs that describe actions as state transitions.
-export function getAllowedTransitions(status: string): string[] {
-  return getAllowedActions(status)
+export function isResetTargetStage(value: string): value is ResetTargetStage {
+  return RESET_TARGET_STAGES.includes(value as ResetTargetStage)
+}
+
+export function getResetTargets(): ResetTargetStage[] {
+  return [...RESET_TARGET_STAGES]
+}
+
+export function getAllowedActions(status: string): string[] {
+  if (!isProjectStatus(status)) return []
+  return Object.entries(ACTION_SOURCE_STATUSES)
+    .filter(([, allowedStatuses]) => allowedStatuses.includes(status))
+    .map(([action]) => action)
+}
+
+export function getAllowedTransitions(status: string): ProjectStatus[] {
+  if (!isProjectStatus(status)) return []
+  return [...STATUS_TRANSITIONS[status]]
 }
 
 // Chinese label map for display

@@ -20,7 +20,13 @@ import { creativeAnalysisService, experienceEvaluationService, retrievalService,
 import { reactiveGenerationLoop, scenePlanner } from '../src/services/scene/V30SceneServices'
 import { dashboardService } from '../src/services/DashboardService'
 import { outlineGenerator } from '../src/services/OutlineGenerator'
-import { ProjectStatus, getAllowedActions, getAllowedTransitions } from '@novel-agent/shared'
+import {
+  ProjectStatus,
+  getAllowedActions,
+  getAllowedTransitions,
+  getResetTargets,
+  isResetTargetStage,
+} from '@novel-agent/shared'
 import { AppError, ErrorCode } from '../src/utils/errors'
 
 const TEST_PREFIX = '__TEST__收尾验证__'
@@ -158,9 +164,23 @@ describe('NovelAgent V1.0 workflow', () => {
     })
   })
 
-  it('exposes allowed actions and transitions consistently', () => {
+  it('exposes actions, target statuses, and reset targets from shared policy', () => {
     expect(getAllowedActions(ProjectStatus.READY_FOR_NEXT_CHAPTER)).toContain('generateNextChapter')
-    expect(getAllowedTransitions(ProjectStatus.READY_FOR_NEXT_CHAPTER)).toEqual(getAllowedActions(ProjectStatus.READY_FOR_NEXT_CHAPTER))
+    expect(getAllowedTransitions(ProjectStatus.READY_FOR_NEXT_CHAPTER)).toEqual([
+      ProjectStatus.CHAPTER_GENERATING,
+      ProjectStatus.BATCH_GENERATING,
+      ProjectStatus.FAILED,
+    ])
+    expect(getResetTargets()).toEqual([
+      ProjectStatus.INIT,
+      ProjectStatus.CONCEPT_GENERATED,
+      ProjectStatus.CONCEPT_SELECTED,
+      ProjectStatus.SETTING_GENERATED,
+      ProjectStatus.CHARACTER_GENERATED,
+      ProjectStatus.OUTLINE_GENERATED,
+    ])
+    expect(isResetTargetStage('OUTLINE_GENERATED')).toBe(true)
+    expect(isResetTargetStage('NOT_A_STAGE')).toBe(false)
   })
 })
 
