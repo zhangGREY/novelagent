@@ -51,8 +51,7 @@ export class NovelOrchestrator {
   // ─── Planning stages ───────────────────────────────────────────────
 
   async generateConcepts(projectId: string) {
-    projectLock.acquire(projectId, 'generateConcepts')
-    try {
+    return projectLock.runExclusive(projectId, 'generateConcepts', async () => {
       const project = await projectRepository.findById(projectId)
       if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
       ProjectStateGuard.assertTransition(project.status, 'CONCEPT_GENERATING', 'generateConcepts')
@@ -63,26 +62,20 @@ export class NovelOrchestrator {
         await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED')
         throw e
       }
-    } finally {
-      projectLock.release(projectId)
-    }
+    })
   }
 
   async selectConcept(projectId: string, conceptId: string) {
-    projectLock.acquire(projectId, 'selectConcept')
-    try {
+    return projectLock.runExclusive(projectId, 'selectConcept', async () => {
       const project = await projectRepository.findById(projectId)
       if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
       ProjectStateGuard.assertTransition(project.status, 'CONCEPT_SELECTED', 'selectConcept')
       return projectRepository.update(projectId, { selectedConceptId: conceptId, status: 'CONCEPT_SELECTED', currentStage: 'CONCEPT_SELECTED' })
-    } finally {
-      projectLock.release(projectId)
-    }
+    })
   }
 
   async generateSetting(projectId: string) {
-    projectLock.acquire(projectId, 'generateSetting')
-    try {
+    return projectLock.runExclusive(projectId, 'generateSetting', async () => {
       const project = await projectRepository.findById(projectId)
       if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
       ProjectStateGuard.assertTransition(project.status, 'SETTING_GENERATING', 'generateSetting')
@@ -93,14 +86,11 @@ export class NovelOrchestrator {
         await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED')
         throw e
       }
-    } finally {
-      projectLock.release(projectId)
-    }
+    })
   }
 
   async generateCharacters(projectId: string) {
-    projectLock.acquire(projectId, 'generateCharacters')
-    try {
+    return projectLock.runExclusive(projectId, 'generateCharacters', async () => {
       const project = await projectRepository.findById(projectId)
       if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
       ProjectStateGuard.assertTransition(project.status, 'CHARACTER_GENERATING', 'generateCharacters')
@@ -111,14 +101,11 @@ export class NovelOrchestrator {
         await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED')
         throw e
       }
-    } finally {
-      projectLock.release(projectId)
-    }
+    })
   }
 
   async generateOutline(projectId: string) {
-    projectLock.acquire(projectId, 'generateOutline')
-    try {
+    return projectLock.runExclusive(projectId, 'generateOutline', async () => {
       const project = await projectRepository.findById(projectId)
       if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
       ProjectStateGuard.assertTransition(project.status, 'OUTLINE_GENERATING', 'generateOutline')
@@ -129,16 +116,13 @@ export class NovelOrchestrator {
         await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED')
         throw e
       }
-    } finally {
-      projectLock.release(projectId)
-    }
+    })
   }
 
   // ─── Chapter generation ────────────────────────────────────────────
 
   async generateChapter(projectId: string, chapterNo: number, options?: { mode?: 'chapter' | 'scene' }) {
-    projectLock.acquire(projectId, 'generateChapter')
-    try {
+    return projectLock.runExclusive(projectId, 'generateChapter', async () => {
       const project = await projectRepository.findById(projectId)
       if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
       ProjectStateGuard.assertTransition(project.status, 'CHAPTER_GENERATING', 'generateChapter')
@@ -187,14 +171,11 @@ export class NovelOrchestrator {
         }
         throw e
       }
-    } finally {
-      projectLock.release(projectId)
-    }
+    })
   }
 
   async reviewChapter(projectId: string, chapterNo: number) {
-    projectLock.acquire(projectId, 'reviewChapter')
-    try {
+    return projectLock.runExclusive(projectId, 'reviewChapter', async () => {
       const project = await projectRepository.findById(projectId)
       if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
       // Allow retry from CHAPTER_REVIEWING (stuck/interrupted) or re-review from CHAPTER_REVIEWED
@@ -208,14 +189,11 @@ export class NovelOrchestrator {
         await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED')
         throw e
       }
-    } finally {
-      projectLock.release(projectId)
-    }
+    })
   }
 
   async polishChapter(projectId: string, chapterNo: number) {
-    projectLock.acquire(projectId, 'polishChapter')
-    try {
+    return projectLock.runExclusive(projectId, 'polishChapter', async () => {
       const project = await projectRepository.findById(projectId)
       if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
       // Allow retry from CHAPTER_POLISHING (stuck/interrupted) in addition to normal CHAPTER_REVIEWED
@@ -229,16 +207,13 @@ export class NovelOrchestrator {
         await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED')
         throw e
       }
-    } finally {
-      projectLock.release(projectId)
-    }
+    })
   }
 
   // ─── Chapter acceptance & post-processing ──────────────────────────
 
   async acceptChapter(projectId: string, chapterNo: number) {
-    projectLock.acquire(projectId, 'acceptChapter')
-    try {
+    return projectLock.runExclusive(projectId, 'acceptChapter', async () => {
       const project = await projectRepository.findById(projectId)
       if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
       ProjectStateGuard.assertProjectInStatus(project, ['CHAPTER_POLISHED'], 'acceptChapter')
@@ -262,14 +237,11 @@ export class NovelOrchestrator {
         await projectRepository.updateStatus(projectId, 'CHAPTER_POST_PROCESSING_FAILED', 'CHAPTER_POST_PROCESSING_FAILED')
       }
       return { pipelineResult }
-    } finally {
-      projectLock.release(projectId)
-    }
+    })
   }
 
   async acceptOriginalChapter(projectId: string, chapterNo: number) {
-    projectLock.acquire(projectId, 'acceptOriginalChapter')
-    try {
+    return projectLock.runExclusive(projectId, 'acceptOriginalChapter', async () => {
       const project = await projectRepository.findById(projectId)
       if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
       ProjectStateGuard.assertProjectInStatus(project, ['CHAPTER_REVIEWED', 'CHAPTER_POLISHED', 'CHAPTER_POLISHING'], 'acceptOriginalChapter')
@@ -290,14 +262,11 @@ export class NovelOrchestrator {
         logger.error('Post-processing failed for chapter ' + chapterNo + ': ' + String(e))
         await projectRepository.updateStatus(projectId, 'CHAPTER_POST_PROCESSING_FAILED', 'CHAPTER_POST_PROCESSING_FAILED')
       }
-    } finally {
-      projectLock.release(projectId)
-    }
+    })
   }
 
   async useOriginalAsFinal(projectId: string, chapterNo: number) {
-    projectLock.acquire(projectId, 'useOriginalAsFinal')
-    try {
+    return projectLock.runExclusive(projectId, 'useOriginalAsFinal', async () => {
       const chapter = await chapterRepository.findByProjectAndNo(projectId, chapterNo)
       if (!chapter) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Chapter not found', 404)
       if (chapter.content) {
@@ -313,9 +282,7 @@ export class NovelOrchestrator {
         changeReason: 'Original content used as final',
       })
       return chapterRepository.findByProjectAndNo(projectId, chapterNo)
-    } finally {
-      projectLock.release(projectId)
-    }
+    })
   }
 
   // ─── Post-processing pipeline ──────────────────────────────────────
@@ -356,17 +323,59 @@ export class NovelOrchestrator {
     return pipelineResult
   }
 
+  async retryPostProcess(projectId: string, chapterNo: number) {
+    return projectLock.runExclusive(projectId, 'retryPostProcess', async () => {
+      const project = await projectRepository.findById(projectId)
+      if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
+
+      ProjectStateGuard.assertTransition(
+        project.status,
+        'CHAPTER_POST_PROCESSING',
+        'retryPostProcess',
+      )
+      await projectRepository.updateStatus(
+        projectId,
+        'CHAPTER_POST_PROCESSING',
+        'CHAPTER_POST_PROCESSING',
+      )
+
+      try {
+        const pipelineResult = await this.postProcessAcceptedChapter(projectId, chapterNo)
+        await projectRepository.updateStatus(
+          projectId,
+          'CHAPTER_POST_PROCESSED',
+          'CHAPTER_POST_PROCESSED',
+        )
+        await projectRepository.updateStatus(
+          projectId,
+          'READY_FOR_NEXT_CHAPTER',
+          'READY_FOR_NEXT_CHAPTER',
+        )
+        return { pipelineResult }
+      } catch (error) {
+        await projectRepository.updateStatus(
+          projectId,
+          'CHAPTER_POST_PROCESSING_FAILED',
+          'CHAPTER_POST_PROCESSING_FAILED',
+        )
+        throw error
+      }
+    })
+  }
+
   /**
    * Run a single post-processing step (for retry or selective re-generation).
    */
   async postProcessSingleStep(projectId: string, chapterNo: number, step: 'summary' | 'events' | 'characterStates' | 'foreshadowing') {
-    switch (step) {
-      case 'summary': return this.generateChapterSummary(projectId, chapterNo)
-      case 'events': return this.extractStoryEvents(projectId, chapterNo)
-      case 'characterStates': return this.updateCharacterStates(projectId, chapterNo)
-      case 'foreshadowing': return this.trackForeshadowing(projectId, chapterNo)
-      default: throw new AppError(ErrorCode.VALIDATION_ERROR, 'Invalid post-process step: ' + step, 400)
-    }
+    return projectLock.runExclusive(projectId, `postProcessSingleStep:${step}`, async () => {
+      switch (step) {
+        case 'summary': return this.generateChapterSummary(projectId, chapterNo)
+        case 'events': return this.extractStoryEvents(projectId, chapterNo)
+        case 'characterStates': return this.updateCharacterStates(projectId, chapterNo)
+        case 'foreshadowing': return this.trackForeshadowing(projectId, chapterNo)
+        default: throw new AppError(ErrorCode.VALIDATION_ERROR, 'Invalid post-process step: ' + step, 400)
+      }
+    })
   }
 
   async generateChapterSummary(projectId: string, chapterNo: number) { return chapterSummaryGenerator.generate(projectId, chapterNo) }
@@ -377,8 +386,7 @@ export class NovelOrchestrator {
   // ─── Next chapter generation ───────────────────────────────────────
 
   async generateNextChapter(projectId: string, options?: { mode?: 'chapter' | 'scene' }) {
-    projectLock.acquire(projectId, 'generateNextChapter')
-    try {
+    return projectLock.runExclusive(projectId, 'generateNextChapter', async () => {
       const project = await projectRepository.findById(projectId)
       if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
       ProjectStateGuard.assertTransition(project.status, 'CHAPTER_GENERATING', 'generateNextChapter')
@@ -419,17 +427,14 @@ export class NovelOrchestrator {
         }
         throw e
       }
-    } finally {
-      projectLock.release(projectId)
-    }
+    })
   }
 
   // ─── Batch generation ──────────────────────────────────────────────
 
   async batchGenerateChapters(projectId: string, count: 1 | 3 | 5, autoAcceptPolished: boolean, options?: { mode?: 'chapter' | 'scene' }) {
     if (![1, 3, 5].includes(count)) throw new AppError(ErrorCode.VALIDATION_ERROR, 'count must be 1, 3, or 5', 400)
-    projectLock.acquire(projectId, 'batchGenerateChapters')
-    try {
+    return projectLock.runExclusive(projectId, 'batchGenerateChapters', async () => {
       const project = await projectRepository.findById(projectId)
       if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
       ProjectStateGuard.assertTransition(project.status, 'BATCH_GENERATING', 'batchGenerateChapters')
@@ -460,16 +465,13 @@ export class NovelOrchestrator {
         await projectRepository.updateStatus(projectId, 'READY_FOR_NEXT_CHAPTER', 'READY_FOR_NEXT_CHAPTER')
       }
       return generatedChapters
-    } finally {
-      projectLock.release(projectId)
-    }
+    })
   }
 
   // ─── Historical chapter operations ─────────────────────────────────
 
   async repolishHistoricalChapter(projectId: string, chapterNo: number) {
-    projectLock.acquire(projectId, 'repolishHistoricalChapter')
-    try {
+    return projectLock.runExclusive(projectId, 'repolishHistoricalChapter', async () => {
       const chapter = await chapterRepository.findByProjectAndNo(projectId, chapterNo)
       if (!chapter) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Chapter not found', 404)
 
@@ -502,20 +504,15 @@ export class NovelOrchestrator {
       }
 
       return result
-    } finally {
-      projectLock.release(projectId)
-    }
+    })
   }
 
   // ─── Reset to stage ────────────────────────────────────────────────
 
   async resetToStage(projectId: string, targetStage: ResetTargetStage) {
-    projectLock.acquire(projectId, 'resetToStage')
-    try {
-      return await projectResetService.reset(projectId, targetStage)
-    } finally {
-      projectLock.release(projectId)
-    }
+    return projectLock.runExclusive(projectId, 'resetToStage', () =>
+      projectResetService.reset(projectId, targetStage)
+    )
   }
 
   // ─── Workflow recovery ─────────────────────────────────────────────

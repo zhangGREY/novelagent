@@ -1,42 +1,68 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { AppError, ErrorCode } from './errors'
 
-class ProjectLockManager {
-  private locks = new Map<string, { operation: string; acquiredAt: number; refCount: number }>()
-  private readonly LOCK_TIMEOUT_MS = 300_000 // 5 minutes auto-expire
+interface LockRecord {
+  operation: string
+  acquiredAt: number
+  owner: symbol
+}
 
-  acquire(projectId: string, operation: string): void {
+interface LockContext {
+  owners: Map<string, symbol>
+}
+
+export class ProjectLockManager {
+  private readonly locks = new Map<string, LockRecord>()
+  private readonly context = new AsyncLocalStorage<LockContext>()
+
+  async runExclusive<T>(
+    projectId: string,
+    operation: string,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const currentContext = this.context.getStore()
+    const currentOwner = currentContext?.owners.get(projectId)
     const existing = this.locks.get(projectId)
-    if (existing) {
-      if (Date.now() - existing.acquiredAt >= this.LOCK_TIMEOUT_MS) {
-        // Lock expired, allow re-acquisition
-        this.locks.set(projectId, { operation, acquiredAt: Date.now(), refCount: 1 })
-        return
-      }
-      // Reentrant: same call chain (e.g., batchGenerate → generateNext) increments ref count
-      existing.refCount++
-      existing.operation = operation
-      return
+
+    if (existing && currentOwner === existing.owner) {
+      return work()
     }
-    this.locks.set(projectId, { operation, acquiredAt: Date.now(), refCount: 1 })
-  }
 
-  release(projectId: string): void {
-    const existing = this.locks.get(projectId)
-    if (!existing) return
-    existing.refCount--
-    if (existing.refCount <= 0) {
-      this.locks.delete(projectId)
+    if (existing) {
+      throw new AppError(
+        ErrorCode.PROJECT_BUSY,
+        `项目正在执行操作"${existing.operation}"，请稍后重试`,
+        409,
+        {
+          activeOperation: existing.operation,
+          requestedOperation: operation,
+          acquiredAt: new Date(existing.acquiredAt).toISOString(),
+        },
+      )
+    }
+
+    const owner = Symbol(projectId)
+    this.locks.set(projectId, {
+      operation,
+      acquiredAt: Date.now(),
+      owner,
+    })
+
+    const owners = new Map(currentContext?.owners)
+    owners.set(projectId, owner)
+
+    try {
+      return await this.context.run({ owners }, work)
+    } finally {
+      const active = this.locks.get(projectId)
+      if (active?.owner === owner) {
+        this.locks.delete(projectId)
+      }
     }
   }
 
   isLocked(projectId: string): boolean {
-    const existing = this.locks.get(projectId)
-    if (!existing) return false
-    if (Date.now() - existing.acquiredAt >= this.LOCK_TIMEOUT_MS) {
-      this.locks.delete(projectId)
-      return false
-    }
-    return true
+    return this.locks.has(projectId)
   }
 }
 

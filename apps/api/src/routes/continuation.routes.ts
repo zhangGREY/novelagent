@@ -8,7 +8,7 @@ import { projectRepository } from '../repositories/ProjectRepository'
 import { chapterRepository } from '../repositories/ChapterRepository'
 import { ProjectStateGuard } from '../services/ProjectStateGuard'
 import { AppError, ErrorCode } from '../utils/errors'
-import { projectIdParam } from '../utils/routeSchemas'
+import { projectIdParam, chapterNoParam, parseIntParam } from '../utils/routeSchemas'
 
 export async function continuationRoutes(server: FastifyInstance) {
   // Generate next chapter (auto review + polish)
@@ -54,31 +54,16 @@ export async function continuationRoutes(server: FastifyInstance) {
   })
 
   // Retry full post-processing for a chapter — uses projectRepository for proper state transitions
-  server.post('/projects/:id/chapters/:chapterNo/post-process', { schema: { params: projectIdParam } }, async (request) => {
+  server.post('/projects/:id/chapters/:chapterNo/post-process', { schema: { params: chapterNoParam } }, async (request) => {
     const { id, chapterNo } = request.params as { id: string; chapterNo: string }
-    const no = parseInt(chapterNo)
+    const no = parseIntParam(chapterNo, 'chapterNo')
 
-    // Validate chapter is in FINAL status
     const chapter = await chapterRepository.findByProjectAndNo(id, no)
-    if (!chapter || (chapter as any).status !== 'FINAL') {
+    if (!chapter || chapter.status !== 'FINAL') {
       throw new AppError(ErrorCode.CHAPTER_NOT_ACCEPTED, 'Chapter not accepted yet', 400)
     }
 
-    // Transition to POST_PROCESSING via state guard
-    const project = await projectRepository.findById(id)
-    if (!project) throw new AppError(ErrorCode.PROJECT_NOT_FOUND, 'Project not found', 404)
-    ProjectStateGuard.assertTransition(project.status, 'CHAPTER_POST_PROCESSING', 'postProcess')
-    await projectRepository.updateStatus(id, 'CHAPTER_POST_PROCESSING', 'CHAPTER_POST_PROCESSING')
-
-    try {
-      const result = await orchestrator.postProcessAcceptedChapter(id, no)
-      await projectRepository.updateStatus(id, 'CHAPTER_POST_PROCESSED', 'CHAPTER_POST_PROCESSED')
-      await projectRepository.updateStatus(id, 'READY_FOR_NEXT_CHAPTER', 'READY_FOR_NEXT_CHAPTER')
-      return { success: true, data: result }
-    } catch (e) {
-      await projectRepository.updateStatus(id, 'CHAPTER_POST_PROCESSING_FAILED', 'CHAPTER_POST_PROCESSING_FAILED')
-      throw e
-    }
+    return { success: true, data: await orchestrator.retryPostProcess(id, no) }
   })
 
   // Single-step post-processing retry

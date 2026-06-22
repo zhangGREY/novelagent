@@ -29,6 +29,7 @@ import {
   isResetTargetStage,
 } from '@novel-agent/shared'
 import { AppError, ErrorCode } from '../src/utils/errors'
+import { projectLock } from '../src/utils/projectLock'
 
 const TEST_PREFIX = '__TEST__收尾验证__'
 let originalLlmConfig: LLMConfig | null = null
@@ -227,6 +228,28 @@ describe('NovelAgent V1.5 continuation and memory pipeline', () => {
 })
 
 describe('Safe project stage reset', () => {
+  it('rejects a concurrent reset while the same project is locked', async () => {
+    const project = await buildProjectToOutline('project-busy')
+    let unblock!: () => void
+    const blocked = new Promise<void>((resolve) => {
+      unblock = resolve
+    })
+
+    const active = projectLock.runExclusive(project.id, 'test-operation', async () => {
+      await blocked
+    })
+
+    await expect(
+      orchestrator.resetToStage(project.id, ProjectStatus.CONCEPT_GENERATED),
+    ).rejects.toMatchObject<AppError>({
+      code: ErrorCode.PROJECT_BUSY,
+      statusCode: 409,
+    })
+
+    unblock()
+    await active
+  })
+
   it('rejects an unknown target without deleting project data', async () => {
     const project = await buildProjectToOutline('reset-invalid-target')
     await generateReviewPolishAccept(project.id, 1)
@@ -305,6 +328,55 @@ describe('Safe project stage reset', () => {
     expect(stored?.chapters).toHaveLength(0)
     expect(stored?.lastGeneratedChapterNo).toBeNull()
     expect(stored?.lastAcceptedChapterNo).toBeNull()
+  })
+})
+
+describe('Post-processing retry safety', () => {
+  it('retries a failed post-process and returns the project to READY_FOR_NEXT_CHAPTER', async () => {
+    const project = await buildProjectToOutline('retry-post-process')
+    await seedAcceptedChapter(project.id, 1)
+    await prisma.novelProject.update({
+      where: { id: project.id },
+      data: {
+        status: ProjectStatus.CHAPTER_POST_PROCESSING_FAILED,
+        currentStage: ProjectStatus.CHAPTER_POST_PROCESSING_FAILED,
+      },
+    })
+
+    const result = await orchestrator.retryPostProcess(project.id, 1)
+    const stored = await prisma.novelProject.findUnique({ where: { id: project.id } })
+
+    expect(result.pipelineResult.errors).toEqual([])
+    expect(stored?.status).toBe(ProjectStatus.READY_FOR_NEXT_CHAPTER)
+  })
+
+  it('rejects a concurrent post-process retry for the same project', async () => {
+    const project = await createTestProject('retry-post-process-busy')
+    await prisma.novelProject.update({
+      where: { id: project.id },
+      data: {
+        status: ProjectStatus.CHAPTER_POST_PROCESSING_FAILED,
+        currentStage: ProjectStatus.CHAPTER_POST_PROCESSING_FAILED,
+      },
+    })
+
+    let unblock!: () => void
+    const blocked = new Promise<void>((resolve) => {
+      unblock = resolve
+    })
+    const active = projectLock.runExclusive(project.id, 'test-operation', async () => {
+      await blocked
+    })
+
+    await expect(
+      orchestrator.retryPostProcess(project.id, 1),
+    ).rejects.toMatchObject<AppError>({
+      code: ErrorCode.PROJECT_BUSY,
+      statusCode: 409,
+    })
+
+    unblock()
+    await active
   })
 })
 
