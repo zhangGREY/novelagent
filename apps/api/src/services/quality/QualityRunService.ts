@@ -60,6 +60,27 @@ export class QualityRunService {
   async requestCancel(runId: string) {
     const run = await prisma.qualityRun.findUnique({ where: { id: runId } })
     if (!run) throw new AppError(ErrorCode.VALIDATION_ERROR, 'Quality run not found', 404)
+    if (run.status === QualityRunStatus.WAITING_AUTHOR) {
+      const [, cancelled] = await prisma.$transaction([
+        prisma.novelProject.update({
+          where: { id: run.projectId },
+          data: {
+            status: 'READY_FOR_NEXT_CHAPTER',
+            currentStage: 'READY_FOR_NEXT_CHAPTER',
+          },
+        }),
+        prisma.qualityRun.update({
+          where: { id: runId },
+          data: {
+            cancelRequested: true,
+            status: QualityRunStatus.CANCELLED,
+            activeKey: null,
+            completedAt: new Date(),
+          },
+        }),
+      ])
+      return cancelled
+    }
     if (![QualityRunStatus.QUEUED, QualityRunStatus.RUNNING].includes(run.status as QualityRunStatus)) {
       throw new AppError(ErrorCode.INVALID_PROJECT_STATE, '当前质量运行不能取消', 409)
     }
@@ -76,6 +97,35 @@ export class QualityRunService {
         steps: { orderBy: [{ createdAt: 'asc' }] },
         issues: { orderBy: [{ createdAt: 'asc' }] },
         decisions: { orderBy: [{ createdAt: 'asc' }] },
+      },
+    })
+  }
+
+  async retry(runId: string) {
+    const run = await prisma.qualityRun.findUnique({ where: { id: runId } })
+    if (!run) throw new AppError(ErrorCode.VALIDATION_ERROR, 'Quality run not found', 404)
+    if (run.status !== QualityRunStatus.FAILED) {
+      throw new AppError(ErrorCode.INVALID_PROJECT_STATE, '只有失败的质量运行可以重试', 409)
+    }
+    const active = await prisma.qualityRun.findFirst({
+      where: {
+        projectId: run.projectId,
+        activeKey: run.projectId,
+        id: { not: run.id },
+      },
+    })
+    if (active) {
+      throw new AppError(ErrorCode.PROJECT_BUSY, '项目已有活跃质量运行', 409)
+    }
+    return prisma.qualityRun.update({
+      where: { id: run.id },
+      data: {
+        status: QualityRunStatus.QUEUED,
+        activeKey: run.projectId,
+        cancelRequested: false,
+        errorMessage: null,
+        completedAt: null,
+        heartbeatAt: null,
       },
     })
   }

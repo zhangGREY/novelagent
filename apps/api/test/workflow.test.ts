@@ -513,6 +513,7 @@ describe('Longform dashboard aggregation', () => {
     const dashboard = await dashboardService.getProjectDashboard(project.id)
 
     expect(dashboard.project.id).toBe(project.id)
+    expect(dashboard.project.workflowMode).toBe('QUALITY')
     expect(dashboard.model.ready).toBe(true)
     expect(dashboard.nextAction.type).toBe('GENERATE_CONCEPTS')
     expect(dashboard.longformProgress.targetChapterCount).toBe(500)

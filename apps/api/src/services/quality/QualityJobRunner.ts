@@ -90,15 +90,24 @@ export class QualityJobRunner {
     if (!run) throw new AppError(ErrorCode.VALIDATION_ERROR, 'Quality run not found', 404)
     if (!run.cancelRequested) return run
 
-    await prisma.qualityRun.update({
-      where: { id: runId },
-      data: {
-        status: QualityRunStatus.CANCELLED,
-        activeKey: null,
-        completedAt: new Date(),
-        heartbeatAt: new Date(),
-      },
-    })
+    await prisma.$transaction([
+      prisma.qualityRun.update({
+        where: { id: runId },
+        data: {
+          status: QualityRunStatus.CANCELLED,
+          activeKey: null,
+          completedAt: new Date(),
+          heartbeatAt: new Date(),
+        },
+      }),
+      prisma.novelProject.update({
+        where: { id: run.projectId },
+        data: {
+          status: 'READY_FOR_NEXT_CHAPTER',
+          currentStage: 'READY_FOR_NEXT_CHAPTER',
+        },
+      }),
+    ])
     throw new AppError(
       ErrorCode.QUALITY_RUN_CANCELLED,
       'Quality run cancelled at step boundary',

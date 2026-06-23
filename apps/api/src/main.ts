@@ -22,9 +22,11 @@ import { chapterVersionRoutes } from './routes/chapterVersion.routes'
 import { liveStateCacheRoutes } from './routes/liveStateCache.routes'
 import { v25Routes } from './routes/v25.routes'
 import { sceneRoutes } from './routes/scene.routes'
+import { qualityRoutes } from './routes/quality.routes'
 import { logger } from './utils/logger'
 import { handleHttpError } from './utils/httpErrorHandler'
 import { registerAllPrompts } from './prompts/index'
+import { qualityWorkerService } from './services/quality/QualityWorkerService'
 
 const PORT = parseInt(process.env.PORT || '3001', 10)
 const IS_DESKTOP = (process.env.NOVEL_AGENT_DESKTOP || '').trim() === '1'
@@ -83,6 +85,7 @@ async function main() {
   server.register(liveStateCacheRoutes, { prefix: '/api' })
   server.register(v25Routes, { prefix: '/api' })
   server.register(sceneRoutes, { prefix: '/api' })
+  server.register(qualityRoutes, { prefix: '/api' })
 
   // Desktop mode: serve static web files + SPA fallback.
   // API routes (registered above) are matched first by Fastify's router.
@@ -153,6 +156,7 @@ async function main() {
   const host = IS_DESKTOP ? '127.0.0.1' : '0.0.0.0'
   try {
     await server.listen({ port: PORT, host })
+    await qualityWorkerService.start()
     logger.info(`Server listening on ${host}:${PORT}`)
   } catch (err) {
     logger.error('Failed to start server', { error: String(err) })
@@ -160,6 +164,7 @@ async function main() {
   }
 
   const shutdown = async () => {
+    qualityWorkerService.stop()
     await server.close()
     process.exit(0)
   }
