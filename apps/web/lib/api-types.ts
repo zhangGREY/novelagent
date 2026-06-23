@@ -41,6 +41,10 @@ import type {
   CharacterDto,
   SettingDto,
   OutlineDto as SharedOutlineDto,
+  QualityRunDto,
+  QualityDecisionAction,
+  LLMRoleConfigDto,
+  StoryCanonFactDto,
 } from '@novel-agent/shared'
 
 // Re-export everything from types for convenience
@@ -86,6 +90,10 @@ export type {
   ConceptDto,
   CharacterDto,
   SettingDto,
+  QualityRunDto,
+  QualityDecisionAction,
+  LLMRoleConfigDto,
+  StoryCanonFactDto,
 }
 
 // --- Chapter-related types (from API responses) ---
@@ -142,6 +150,12 @@ export interface AiGenerationLog {
   durationMs?: number
   modelName?: string
   provider?: string
+  qualityRunId?: string
+  qualityStepId?: string
+  inputTokens?: number
+  outputTokens?: number
+  retryCount?: number
+  errorCategory?: string
   prompt?: string
   rawResponse?: string
   parsedResult?: string
@@ -192,6 +206,7 @@ export interface UpdateProjectInput {
   lastGeneratedChapterNo?: number
   lastAcceptedChapterNo?: number
   preferences?: Record<string, any>
+  workflowMode?: 'QUALITY' | 'CLASSIC'
 }
 
 export interface CreateConstraintInput {

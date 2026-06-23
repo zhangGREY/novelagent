@@ -79,6 +79,7 @@ export default function OutlinePage() {
   const [showAiCharInput, setShowAiCharInput] = useState(false)
   const [deleteCharConfirm, setDeleteCharConfirm] = useState<string | null>(null)
   const [generationMode, setGenerationMode] = useState<{ recommendedMode: 'normal' | 'scene'; label: string; reasons: string[]; chapterNo: number } | null>(null)
+  const [workflowMode, setWorkflowMode] = useState<'QUALITY' | 'CLASSIC'>('QUALITY')
 
   const load = useCallback(async (silent?: boolean) => {
     if (!silent) setLoading(true)
@@ -98,6 +99,7 @@ export default function OutlinePage() {
       try {
         const dashData = await apiFetch("/projects/" + id + "/dashboard") as any
         if (dashData?.generationMode) setGenerationMode(dashData.generationMode)
+        if (dashData?.project?.workflowMode) setWorkflowMode(dashData.project.workflowMode)
       } catch { /* non-critical */ }
     } catch (e: unknown) {
       if (!silent) setError(getErrorMessage(e, "加载失败"))
@@ -231,13 +233,18 @@ export default function OutlinePage() {
     setGenerating("章节")
     setError("")
     try {
-      const data = await apiFetch<any>("/projects/" + id + "/chapters/next", {
-        method: "POST",
-        body: JSON.stringify({ mode: mode || 'chapter' }),
-        timeoutMs: 600_000,
-      })
-      const chapterNo = data?.chapterNo || Number(nextOutline.chapterNo)
-      if (data) router.push("/projects/" + id + "/chapters/" + chapterNo)
+      const chapterNo = Number(nextOutline.chapterNo)
+      if (workflowMode === 'QUALITY') {
+        await api.startQualityRun(id, chapterNo, mode || 'chapter')
+        router.push("/projects/" + id + "/chapters/" + chapterNo)
+      } else {
+        const data = await apiFetch<any>("/projects/" + id + "/chapters/next", {
+          method: "POST",
+          body: JSON.stringify({ mode: mode || 'chapter' }),
+          timeoutMs: 600_000,
+        })
+        if (data) router.push("/projects/" + id + "/chapters/" + (data?.chapterNo || chapterNo))
+      }
     } catch (e: unknown) {
       setError(getErrorMessage(e, "生成章节失败"))
     } finally {
@@ -310,10 +317,10 @@ export default function OutlinePage() {
               <div className="flex flex-col gap-1.5">
                 <div className="flex gap-2">
                   <Button variant={generationMode?.recommendedMode === "normal" ? "default" : "outline"} onClick={() => genChapter("chapter")} loading={generating === "章节"}>
-                    普通生成
+                    {workflowMode === 'QUALITY' ? '普通质量流程' : '普通生成'}
                   </Button>
                   <Button variant={generationMode?.recommendedMode === "scene" ? "default" : "outline"} onClick={() => genChapter("scene")} loading={generating === "章节"}>
-                    场景级生成
+                    {workflowMode === 'QUALITY' ? '场景质量流程' : '场景级生成'}
                   </Button>
                 </div>
                 {generationMode && (

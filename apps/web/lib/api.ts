@@ -37,6 +37,10 @@ import type {
   SettingDto,
   OutlineDto,
   ResetTargetStage,
+  QualityRunDto,
+  QualityDecisionAction,
+  LLMRoleConfigDto,
+  StoryCanonFactDto,
 } from '@novel-agent/shared'
 
 import type {
@@ -228,6 +232,31 @@ export const api = {
   repolishHistorical: (id: string, chapterNo: number) =>
     apiFetch<PostProcessResult>('/projects/' + id + '/chapters/' + chapterNo + '/repolish-historical', { method: 'POST', timeoutMs: 600_000 }),
 
+  // ===== Quality Pipeline =====
+  startQualityRun: (id: string, chapterNo: number, mode: 'chapter' | 'scene' = 'chapter') =>
+    apiFetch<QualityRunDto>('/projects/' + id + '/chapters/' + chapterNo + '/quality-runs', {
+      method: 'POST',
+      body: JSON.stringify({ mode }),
+    }),
+  getQualityRun: (id: string, runId: string) =>
+    apiFetch<QualityRunDto>('/projects/' + id + '/quality-runs/' + runId),
+  getQualityRuns: (id: string) =>
+    apiFetch<QualityRunDto[]>('/projects/' + id + '/quality-runs'),
+  getActiveQualityRuns: () =>
+    apiFetch<Array<QualityRunDto & { project?: { title?: string } }>>('/quality-runs/active'),
+  retryQualityRun: (id: string, runId: string) =>
+    apiFetch<QualityRunDto>('/projects/' + id + '/quality-runs/' + runId + '/retry', { method: 'POST' }),
+  cancelQualityRun: (id: string, runId: string) =>
+    apiFetch<QualityRunDto>('/projects/' + id + '/quality-runs/' + runId + '/cancel', { method: 'POST' }),
+  decideQualityRun: (id: string, runId: string, input: { action: QualityDecisionAction; overrideReason?: string }) =>
+    apiFetch<QualityRunDto>('/projects/' + id + '/quality-runs/' + runId + '/decision', {
+      method: 'POST',
+      body: JSON.stringify(input),
+      timeoutMs: 600_000,
+    }),
+  getCanonFacts: (id: string) =>
+    apiFetch<StoryCanonFactDto[]>('/projects/' + id + '/canon-facts'),
+
   // ===== Continuation / Next Chapter =====
   generateNextChapter: (id: string, mode?: 'chapter' | 'scene') =>
     apiFetch<ChapterDto>('/projects/' + id + '/chapters/next', { method: 'POST', body: JSON.stringify(mode ? { mode } : {}), timeoutMs: 600_000 }),
@@ -302,6 +331,20 @@ export const api = {
   getLLMSettings: () => apiFetch<LLMSettingsDto>('/llm-settings'),
   saveLLMSettings: (input: UpdateLLMSettingsInput) => apiFetch<LLMSettingsDto>('/llm-settings', { method: 'PUT', body: JSON.stringify(input) }),
   testLLMSettings: (input?: UpdateLLMSettingsInput) => apiFetch<LLMSettingsTestResult>('/llm-settings/test', { method: 'POST', body: JSON.stringify(input || {}) }),
+  getLLMRoleConfigs: () => apiFetch<LLMRoleConfigDto[]>('/llm-settings/roles'),
+  saveLLMRoleConfigs: (roles: Array<{
+    role: LLMRoleConfigDto['role']
+    provider?: string | null
+    model?: string | null
+    temperature?: number | null
+    maxTokens?: number | null
+    inputPricePerMillion?: number | null
+    outputPricePerMillion?: number | null
+  }>) =>
+    apiFetch<LLMRoleConfigDto[]>('/llm-settings/roles', {
+      method: 'PUT',
+      body: JSON.stringify({ roles }),
+    }),
 
   // ===== V2.5 Knowledge =====
   seedV25Defaults: () => apiFetch<Record<string, unknown>>('/v25/seed', { method: 'POST' }),

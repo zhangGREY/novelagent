@@ -40,9 +40,14 @@ export function LogsPanel({ logs }: { logs: AiGenerationLog[] }) {
               <summary className="cursor-pointer list-none">
                 <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
                   <span className={log.success ? "font-medium text-emerald-300" : "font-medium text-red-300"}>{log.stage}</span>
-                  <span className="text-slate-500">{log.modelName || "未知模型"}，{log.durationMs ?? "-"} ms，{formatDate(log.createdAt)}</span>
+                  <span className="text-slate-500">
+                    {log.modelName || "未知模型"}，{log.durationMs ?? "-"} ms，
+                    {(log.inputTokens || 0) + (log.outputTokens || 0)} tokens，
+                    {formatDate(log.createdAt)}
+                  </span>
                 </div>
                 {log.errorMessage && <p className="mt-2 text-sm text-red-200">{log.errorMessage}</p>}
+                {log.errorCategory && <p className="mt-1 text-xs text-red-300">错误分类：{log.errorCategory} · 重试 {log.retryCount || 0} 次</p>}
               </summary>
               <div className="mt-4 grid gap-3">
                 <pre className="max-h-64 overflow-auto rounded bg-slate-950 p-3 text-xs leading-5 text-slate-300">{log.prompt || "无 prompt"}</pre>

@@ -8,6 +8,7 @@ import { api } from "@/lib/api"
 import { parseJson } from '@/lib/utils'
 import { usePollingWhen } from '@/lib/hooks'
 import type { ChapterDto } from "@/lib/api-types"
+import { QualityWorkspace } from "./QualityWorkspace"
 
 import { AppShell } from "@/components/layout/AppShell"
 import { StatusBadge } from "@/components/business/StatusBadge"
@@ -88,13 +89,15 @@ export default function ChapterPage() {
     scenePlans, sceneDrafts, sceneLoopRuns, sceneComposition,
     sceneDetails, expandedSceneNo, reviewData, polishedReviewData,
     polishData, pipelineResult, restoreConfirm, showVersions,
-    viewMode, batchProgress, loading, generating, error, generationMode,
+    viewMode, batchProgress, loading, generating, error, generationMode, qualityRun,
     setRestoreConfirm, setShowVersions, setViewMode, setExpandedSceneNo,
     setPipelineResult,
     handleAction, handleReviewPolished, handleRetryPostProcess,
     handleGenerateNext, requestBatchGenerate, confirmBatchGenerate, batchConfirmCount, setBatchConfirmCount, handleExperienceEvaluate,
     handleSceneLoop, handlePlanScenes, loadSceneDetail,
     handleSceneAction, handleComposeScenes, handleRestoreVersion,
+    handleStartQuality, handleStartNextQuality, handleQualityDecision, handleRetryQuality,
+    handleCancelQuality, refreshQualityRun,
     load,
   } = useChapterDetail(id, no)
 
@@ -110,7 +113,7 @@ export default function ChapterPage() {
     </AppShell>
   )
 
-  if (!chapter) return (
+  if (!chapter && !qualityRun) return (
     <AppShell projectId={id}>
       <div className="flex flex-col items-center gap-3 py-20">
         <p className="text-muted-foreground">{error || "章节不存在"}</p>
@@ -119,7 +122,29 @@ export default function ChapterPage() {
     </AppShell>
   )
 
+  if (!chapter) return (
+    <AppShell projectId={id}>
+      <div className="space-y-5">
+        <div>
+          <h1 className="text-xl font-semibold">第 {no} 章 · 质量生成中</h1>
+          <p className="mt-1 text-sm text-muted-foreground">候选正文生成后会自动出现在这里，刷新页面不会丢失任务。</p>
+        </div>
+        {error && <ErrorAlert message={error} />}
+        <QualityWorkspace
+          run={qualityRun}
+          busy={generating}
+          onStart={handleStartQuality}
+          onDecision={handleQualityDecision}
+          onRetry={handleRetryQuality}
+          onCancel={handleCancelQuality}
+          onRefresh={refreshQualityRun}
+        />
+      </div>
+    </AppShell>
+  )
+
   const status = chapter.status || "DRAFT"
+  const isQualityWorkflow = project?.workflowMode !== "CLASSIC"
   const badgeVariant = STATUS_BADGE_VARIANT[status] || "secondary"
   const badgeLabel = STATUS_LABEL[status] || status
   const isProjectBusy = ['CHAPTER_REVIEWING', 'CHAPTER_POLISHING', 'CHAPTER_POST_PROCESSING',
@@ -131,13 +156,13 @@ export default function ChapterPage() {
   // Stuck: project is in a transient state but no action is running (process crashed / timed out)
   const isStuckReviewing = project?.status === 'CHAPTER_REVIEWING' && status === 'CHAPTER_GENERATED' && !isActivelyReviewing
   const isStuckPolishing = project?.status === 'CHAPTER_POLISHING' && (status === 'CHAPTER_REVIEWED' || status === 'CHAPTER_POLISHED') && !isActivelyPolishing
-  const showRecoverReviewBtn = status === "CHAPTER_GENERATED" && (project?.status === "FAILED")
-  const showReviewBtn = status === "CHAPTER_GENERATED" && !isProjectBusy
+  const showRecoverReviewBtn = !isQualityWorkflow && status === "CHAPTER_GENERATED" && (project?.status === "FAILED")
+  const showReviewBtn = !isQualityWorkflow && status === "CHAPTER_GENERATED" && !isProjectBusy
   const originalScore = typeof reviewData?.overallScore === "number" ? reviewData.overallScore : null
   const polishedScore = typeof polishedReviewData?.overallScore === "number" ? polishedReviewData.overallScore : null
-  const showReReviewBtn = !isProjectBusy && status === "CHAPTER_REVIEWED" && originalScore === null
-  const showPolishBtn = !isProjectBusy && status === "CHAPTER_REVIEWED"
-  const showAcceptBtn = status === "CHAPTER_POLISHED"
+  const showReReviewBtn = !isQualityWorkflow && !isProjectBusy && status === "CHAPTER_REVIEWED" && originalScore === null
+  const showPolishBtn = !isQualityWorkflow && !isProjectBusy && status === "CHAPTER_REVIEWED"
+  const showAcceptBtn = !isQualityWorkflow && status === "CHAPTER_POLISHED"
   const scoreDelta = originalScore !== null && polishedScore !== null ? polishedScore - originalScore : null
   const polishedWorseThanOriginal = scoreDelta !== null && scoreDelta < 0
   const isFinal = status === "FINAL" || status === "READY_FOR_NEXT_CHAPTER"
@@ -167,6 +192,20 @@ export default function ChapterPage() {
 
         {/* Error */}
         {error && <ErrorAlert message={error} />}
+
+        {(isQualityWorkflow || qualityRun) && (
+          <QualityWorkspace
+            run={qualityRun}
+            originalContent={chapter.content}
+            revisedContent={chapter.polishedContent}
+            busy={generating}
+            onStart={handleStartQuality}
+            onDecision={handleQualityDecision}
+            onRetry={handleRetryQuality}
+            onCancel={handleCancelQuality}
+            onRefresh={refreshQualityRun}
+          />
+        )}
 
         {/* Chapter navigation */}
         {allChapters.length > 0 && (
@@ -214,20 +253,41 @@ export default function ChapterPage() {
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="grid grid-cols-2 gap-2">
-                <Button
-                  variant={generationMode?.recommendedMode === "normal" ? "default" : "outline"}
-                  onClick={async () => { const nextNo = await handleGenerateNext('chapter'); if (nextNo) router.push("/projects/" + id + "/chapters/" + nextNo) }}
-                  loading={generating === "next"}
-                >
-                  普通生成下一章
-                </Button>
-                <Button
-                  variant={generationMode?.recommendedMode === "scene" ? "default" : "outline"}
-                  onClick={async () => { const nextNo = await handleGenerateNext('scene'); if (nextNo) router.push("/projects/" + id + "/chapters/" + nextNo) }}
-                  loading={generating === "next"}
-                >
-                  场景级生成
-                </Button>
+                {isQualityWorkflow ? (
+                  <>
+                    <Button
+                      variant={generationMode?.recommendedMode === "normal" ? "default" : "outline"}
+                      onClick={async () => { const nextNo = await handleStartNextQuality('chapter'); if (nextNo) router.push("/projects/" + id + "/chapters/" + nextNo) }}
+                      loading={generating === "quality-next-chapter"}
+                    >
+                      普通质量流程
+                    </Button>
+                    <Button
+                      variant={generationMode?.recommendedMode === "scene" ? "default" : "outline"}
+                      onClick={async () => { const nextNo = await handleStartNextQuality('scene'); if (nextNo) router.push("/projects/" + id + "/chapters/" + nextNo) }}
+                      loading={generating === "quality-next-scene"}
+                    >
+                      场景质量流程
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button
+                      variant={generationMode?.recommendedMode === "normal" ? "default" : "outline"}
+                      onClick={async () => { const nextNo = await handleGenerateNext('chapter'); if (nextNo) router.push("/projects/" + id + "/chapters/" + nextNo) }}
+                      loading={generating === "next"}
+                    >
+                      普通生成下一章
+                    </Button>
+                    <Button
+                      variant={generationMode?.recommendedMode === "scene" ? "default" : "outline"}
+                      onClick={async () => { const nextNo = await handleGenerateNext('scene'); if (nextNo) router.push("/projects/" + id + "/chapters/" + nextNo) }}
+                      loading={generating === "next"}
+                    >
+                      场景级生成
+                    </Button>
+                  </>
+                )}
               </div>
               {generationMode && (
                 <div className="flex items-start gap-1.5 text-xs text-muted-foreground">
@@ -240,7 +300,7 @@ export default function ChapterPage() {
                   </div>
                 </div>
               )}
-              <div className="grid grid-cols-3 gap-2">
+              {!isQualityWorkflow && <div className="grid grid-cols-3 gap-2">
                 {[1, 3, 5].map((count) => (
                   <Button
                     key={count}
@@ -252,7 +312,7 @@ export default function ChapterPage() {
                     连续 {count} 章
                   </Button>
                 ))}
-              </div>
+              </div>}
               {batchProgress && (
                 <div className="rounded-lg border border-purple-700/30 bg-purple-900/20 p-3">
                   <div className="mb-2 flex items-center justify-between text-sm">

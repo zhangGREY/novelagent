@@ -11,6 +11,7 @@ import type {
   StateSnapshotEntry, ChapterVersionEntry,
   ExperienceEvaluation, TensionCurvePoint, ScenePlan, SceneLoopRun,
   AiGenerationLog, RiskSuggestion, ApplyRiskSuggestionResult,
+  QualityRunDto,
 } from "@/lib/api-types"
 
 import { AppShell } from "@/components/layout/AppShell"
@@ -24,6 +25,7 @@ import { Separator } from "@/components/ui/separator"
 import {
   LayoutDashboard, FileText, Shield, Heart, Database,
   Layers, ScrollText, History, BookOpen, Stethoscope, ArrowLeft,
+  Workflow,
 } from "lucide-react"
 
 import { StatusPanel } from "./StatusPanel"
@@ -35,6 +37,7 @@ import { ScenePanel } from "./ScenePanel"
 import { LogsPanel } from "./LogsPanel"
 import { VersionsPanel } from "./VersionsPanel"
 import { KnowledgePanel } from "./KnowledgePanel"
+import { QualityRunsPanel } from "./QualityRunsPanel"
 
 const TABS = [
   { key: "status", label: "状态总览", icon: LayoutDashboard },
@@ -44,6 +47,7 @@ const TABS = [
   { key: "memory", label: "记忆写入", icon: Database },
   { key: "scene", label: "场景生成", icon: Layers },
   { key: "logs", label: "模型日志", icon: ScrollText },
+  { key: "pipeline", label: "质量流水线", icon: Workflow },
   { key: "versions", label: "版本快照", icon: History },
   { key: "knowledge", label: "知识建议", icon: BookOpen },
 ] as const
@@ -76,6 +80,7 @@ export default function DiagnosticsPage() {
   const [applyingSuggestion, setApplyingSuggestion] = useState("")
   const [applyResult, setApplyResult] = useState<ApplyRiskSuggestionResult | null>(null)
   const [pendingSuggestion, setPendingSuggestion] = useState<RiskSuggestion | null>(null)
+  const [qualityRuns, setQualityRuns] = useState<QualityRunDto[]>([])
 
   const switchTab = (tab: TabKey) => router.push(`/projects/${id}/diagnostics?tab=${tab}`)
 
@@ -90,7 +95,7 @@ export default function DiagnosticsPage() {
         outlineData, chapterData, summaryData, eventData, characterData,
         foreshadowingData, temporalData, snapshotData,
         logData, evalData, tensionData, scenePlanData, sceneRunData,
-        versionData, riskSuggestionData,
+        versionData, riskSuggestionData, qualityRunData,
       ] = await Promise.all([
         apiFetch<OutlineDto[]>(`/projects/${id}/outlines`).catch(() => []),
         api.getChapters(id).catch(() => []),
@@ -107,6 +112,7 @@ export default function DiagnosticsPage() {
         api.getSceneLoopRuns(id, chapterNo).catch(() => []),
         dashboardData.currentChapter ? api.getChapterVersions(id, dashboardData.currentChapter.chapterNo).catch(() => []) : Promise.resolve([]),
         api.getRiskSuggestions(id).catch(() => []),
+        api.getQualityRuns(id).catch(() => []),
       ])
       setOutlines(outlineData)
       setChapters(chapterData as ChapterDto[])
@@ -123,6 +129,7 @@ export default function DiagnosticsPage() {
       setSceneRuns(sceneRunData as SceneLoopRun[])
       setVersions(versionData as ChapterVersionEntry[])
       setRiskSuggestions(riskSuggestionData as RiskSuggestion[])
+      setQualityRuns(qualityRunData as QualityRunDto[])
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "加载诊断中心失败"
       setError(message)
@@ -272,6 +279,7 @@ export default function DiagnosticsPage() {
         {validTab === "memory" && <MemoryPanel dashboard={dashboard} summaries={summaries} events={events} characterStates={characterStates} temporalState={temporalState} projectId={id} onUpdateEvent={handleUpdateEvent} onRefresh={load} />}
         {validTab === "scene" && <ScenePanel dashboard={dashboard} plans={scenePlans} runs={sceneRuns} projectId={id} />}
         {validTab === "logs" && <LogsPanel logs={logs} />}
+        {validTab === "pipeline" && <QualityRunsPanel runs={qualityRuns} />}
         {validTab === "versions" && <VersionsPanel snapshots={snapshots} versions={versions} dashboard={dashboard} projectId={id} onSnapshotCreated={load} />}
         {validTab === "knowledge" && <KnowledgePanel projectId={id} />}
       </div>

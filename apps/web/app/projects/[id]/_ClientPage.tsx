@@ -80,6 +80,34 @@ export default function ProjectDashboardPage() {
     }
   }
 
+  const startQualityChapter = async (mode: 'chapter' | 'scene') => {
+    const nextNo = Math.max(1, (dashboard?.longformProgress.acceptedChapterNo || 0) + 1)
+    setGenerating(mode === 'scene' ? "场景质量流程" : "普通质量流程")
+    setError("")
+    try {
+      await api.startQualityRun(id, nextNo, mode)
+      router.push("/projects/" + id + "/chapters/" + nextNo)
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, "启动质量流水线失败"))
+    } finally {
+      setGenerating("")
+    }
+  }
+
+  const toggleWorkflowMode = async () => {
+    if (!dashboard) return
+    const workflowMode = dashboard.project.workflowMode === "CLASSIC" ? "QUALITY" : "CLASSIC"
+    setGenerating("切换流程")
+    try {
+      await api.updateProject(id, { workflowMode })
+      await load()
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, "切换创作流程失败"))
+    } finally {
+      setGenerating("")
+    }
+  }
+
   const handleResetToStage = async (targetStage: ResetTargetStage) => {
     setGenerating("回退")
     setError("")
@@ -156,6 +184,9 @@ export default function ProjectDashboardPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" onClick={toggleWorkflowMode} loading={generating === "切换流程"}>
+              {project.workflowMode === "CLASSIC" ? "经典流程" : "质量流程"}
+            </Button>
             <Button variant="outline" size="sm" onClick={() => router.push("/projects/" + id + "/diagnostics")}>
               <Stethoscope className="mr-1.5 h-3.5 w-3.5" />
               诊断
@@ -369,7 +400,19 @@ export default function ProjectDashboardPage() {
               icon={<BookOpen className="h-4 w-4" />}
               status={status === "READY_FOR_NEXT_CHAPTER" ? "active" : ["CHAPTER_GENERATING", "CHAPTER_GENERATED", "CHAPTER_REVIEWING", "CHAPTER_REVIEWED", "CHAPTER_POLISHING", "CHAPTER_POLISHED"].includes(status) ? "done" : "pending"}
               action={
-                status === "READY_FOR_NEXT_CHAPTER" ? (
+                project.workflowMode !== "CLASSIC" && ["OUTLINE_GENERATED", "READY_FOR_NEXT_CHAPTER"].includes(status) ? (
+                  <div className="flex flex-col gap-2">
+                    <div className="flex gap-2">
+                      <Button size="sm" onClick={() => startQualityChapter("chapter")} loading={generating === "普通质量流程"}>
+                        普通质量流程
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => startQualityChapter("scene")} loading={generating === "场景质量流程"}>
+                        场景质量流程
+                      </Button>
+                    </div>
+                    <p className="text-xs text-muted-foreground">普通章预计 8 次调用；场景章预计 10–14 次。</p>
+                  </div>
+                ) : status === "READY_FOR_NEXT_CHAPTER" ? (
                   <div className="flex flex-col gap-2">
                     <div className="flex gap-2">
                       <Button size="sm" variant={generationMode?.recommendedMode === "normal" ? "default" : "outline"} onClick={() => genNextChapter("chapter")} loading={generating === "下一章"}>

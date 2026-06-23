@@ -21,7 +21,9 @@ import type {
   BatchGenerateResult,
   NextChapterResult,
   PostProcessResult,
+  QualityRunDto,
 } from '@/lib/api-types'
+import { QualityDecisionAction, QualityRunStatus } from '@novel-agent/shared'
 
 export function useChapterDetail(projectId: string, chapterNo: number) {
   const [chapter, setChapter] = useState<ChapterDto | null>(null)
@@ -48,6 +50,7 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
   const [generating, setGenerating] = useState('')
   const [error, setError] = useState('')
   const [generationMode, setGenerationMode] = useState<{ recommendedMode: 'normal' | 'scene'; label: string; reasons: string[]; chapterNo: number } | null>(null)
+  const [qualityRun, setQualityRun] = useState<QualityRunDto | null>(null)
 
   const loadingRef = useRef(false)
 
@@ -59,8 +62,8 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
       setError('')
     }
     try {
-      const [chapterData, logsData, projectData, reviewState, versionsData, evalData, plans, drafts, runs, composition] = await Promise.all([
-        apiFetch<ChapterDto>('/projects/' + projectId + '/chapters/' + chapterNo).catch((e) => { throw e }),
+      const [chapterData, logsData, projectData, reviewState, versionsData, evalData, plans, drafts, runs, composition, qualityRuns] = await Promise.all([
+        apiFetch<ChapterDto>('/projects/' + projectId + '/chapters/' + chapterNo).catch(() => null),
         apiFetch<AiGenerationLog[]>('/projects/' + projectId + '/logs').catch(() => [] as AiGenerationLog[]),
         apiFetch<ProjectWithChaptersDto>('/projects/' + projectId).catch((e) => { throw e }),
         api.getChapterReviewState(projectId, chapterNo).catch(() => null),
@@ -70,6 +73,7 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
         api.getSceneDrafts(projectId, chapterNo).catch(() => [] as SceneDraft[]),
         api.getSceneLoopRuns(projectId, chapterNo).catch(() => [] as SceneLoopRun[]),
         api.getSceneComposition(projectId, chapterNo).catch(() => null as ChapterComposition | null),
+        api.getQualityRuns(projectId).catch(() => [] as QualityRunDto[]),
       ])
       setChapter(chapterData)
       setProject(projectData)
@@ -80,6 +84,7 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
       setSceneDrafts(drafts)
       setSceneLoopRuns(runs)
       setSceneComposition(composition)
+      setQualityRun(qualityRuns.find((run) => run.chapterNo === chapterNo) || null)
 
       const logs = logsData || []
       const polishLogs = logs.filter((log) => ['polish', 'polish_v25'].includes(log.stage) && log.parsedResult)
@@ -97,6 +102,20 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
   }, [projectId, chapterNo])
 
   useEffect(() => { load() }, [load])
+
+  useEffect(() => {
+    if (!qualityRun || ![QualityRunStatus.QUEUED, QualityRunStatus.RUNNING].includes(qualityRun.status as QualityRunStatus)) return
+    const interval = setInterval(async () => {
+      try {
+        const latest = await api.getQualityRun(projectId, qualityRun.id)
+        setQualityRun(latest)
+        if (![QualityRunStatus.QUEUED, QualityRunStatus.RUNNING].includes(latest.status as QualityRunStatus)) {
+          await load(true)
+        }
+      } catch { /* explicit refresh reports errors */ }
+    }, 1500)
+    return () => clearInterval(interval)
+  }, [load, projectId, qualityRun])
 
   // Load generation mode recommendation when ready for next chapter
   useEffect(() => {
@@ -349,17 +368,100 @@ export function useChapterDetail(projectId: string, chapterNo: number) {
     }
   }
 
+  const handleStartQuality = async (mode: 'chapter' | 'scene') => {
+    setGenerating('quality-' + mode)
+    setError('')
+    try {
+      setQualityRun(await api.startQualityRun(projectId, chapterNo, mode))
+      await load(true)
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, '启动质量流水线失败'))
+    } finally {
+      setGenerating('')
+    }
+  }
+
+  const handleStartNextQuality = async (mode: 'chapter' | 'scene') => {
+    const nextChapterNo = chapterNo + 1
+    setGenerating('quality-next-' + mode)
+    setError('')
+    try {
+      await api.startQualityRun(projectId, nextChapterNo, mode)
+      return nextChapterNo
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, '启动下一章质量流水线失败'))
+      return undefined
+    } finally {
+      setGenerating('')
+    }
+  }
+
+  const handleQualityDecision = async (action: QualityDecisionAction, overrideReason?: string) => {
+    if (!qualityRun) return
+    const actionKey = action === QualityDecisionAction.ACCEPT_REVISED
+      ? 'accept-revised'
+      : action === QualityDecisionAction.ACCEPT_ORIGINAL
+        ? 'accept-original'
+        : action === QualityDecisionAction.OVERRIDE_ACCEPT
+          ? 'override'
+          : 'request-revision'
+    setGenerating(actionKey)
+    setError('')
+    try {
+      setQualityRun(await api.decideQualityRun(projectId, qualityRun.id, { action, overrideReason }))
+      await load(true)
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, '质量决策失败'))
+    } finally {
+      setGenerating('')
+    }
+  }
+
+  const handleRetryQuality = async () => {
+    if (!qualityRun) return
+    setGenerating('retry-quality')
+    setError('')
+    try {
+      setQualityRun(await api.retryQualityRun(projectId, qualityRun.id))
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, '重试质量运行失败'))
+    } finally {
+      setGenerating('')
+    }
+  }
+
+  const handleCancelQuality = async () => {
+    if (!qualityRun) return
+    setGenerating('cancel-quality')
+    setError('')
+    try {
+      setQualityRun(await api.cancelQualityRun(projectId, qualityRun.id))
+      await load(true)
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, '取消质量运行失败'))
+    } finally {
+      setGenerating('')
+    }
+  }
+
+  const refreshQualityRun = async () => {
+    if (qualityRun) setQualityRun(await api.getQualityRun(projectId, qualityRun.id))
+    await load(true)
+  }
+
   return {
     chapter, project, allChapters, versions, experienceEvaluation,
     scenePlans, sceneDrafts, sceneLoopRuns, sceneComposition,
     sceneDetails, expandedSceneNo, reviewData, polishedReviewData,
     polishData, pipelineResult, restoreConfirm, showVersions,
-    viewMode, batchProgress, batchConfirmCount, loading, generating, error, generationMode,
+    viewMode, batchProgress, batchConfirmCount, loading, generating, error, generationMode, qualityRun,
     setRestoreConfirm, setShowVersions, setViewMode, setExpandedSceneNo,
     setPipelineResult, setBatchConfirmCount, setError, load,
     handleAction, handleReviewPolished, handleRetryPostProcess,
     handleGenerateNext, requestBatchGenerate, confirmBatchGenerate, handleExperienceEvaluate,
     handleSceneLoop, handlePlanScenes, loadSceneDetail,
     handleSceneAction, handleComposeScenes, handleRestoreVersion,
+    handleStartQuality, handleStartNextQuality, handleQualityDecision, handleRetryQuality,
+    handleCancelQuality, refreshQualityRun,
   }
 }

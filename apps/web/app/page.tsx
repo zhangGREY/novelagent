@@ -1,7 +1,7 @@
 "use client"
 
 import type { FormEvent } from "react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { AppShell } from "@/components/layout/AppShell"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -13,6 +13,8 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { useCreateProject } from "@/lib/hooks"
 import { Sparkles, ChevronDown, Wand2 } from "lucide-react"
 import { cn } from "@/lib/cn"
+import { api } from "@/lib/api"
+import type { QualityRunDto } from "@/lib/api-types"
 
 const GENRES = ["玄幻", "仙侠", "都市", "科幻", "悬疑", "历史", "末世", "自定义"]
 const STYLES = ["热血爽文", "权谋成长", "黑暗复仇", "轻松搞笑", "群像史诗", "自定义"]
@@ -34,6 +36,7 @@ export default function HomePage() {
   const [lengthType, setLengthType] = useState("长篇")
   const [seed, setSeed] = useState("")
   const [error, setError] = useState("")
+  const [activeRuns, setActiveRuns] = useState<Array<QualityRunDto & { project?: { title?: string } }>>([])
 
   // Preferences (optional, collapsible)
   const [preferencesOpen, setPreferencesOpen] = useState(false)
@@ -46,6 +49,21 @@ export default function HomePage() {
   const [contentWarnings, setContentWarnings] = useState("")
 
   const canCreate = Boolean(title.trim()) && !createProject.isPending
+
+  useEffect(() => {
+    let cancelled = false
+    const loadActiveRuns = () => {
+      api.getActiveQualityRuns()
+        .then((runs) => { if (!cancelled) setActiveRuns(runs) })
+        .catch(() => { /* optional discovery surface */ })
+    }
+    loadActiveRuns()
+    const timer = setInterval(loadActiveRuns, 3000)
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
+  }, [])
 
   const handleCreate = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -101,6 +119,30 @@ export default function HomePage() {
               AI 驱动的长篇小说自动创作引擎，填写项目信息后进入工作台
             </p>
           </div>
+
+          {activeRuns.length > 0 && (
+            <Card className="border-primary/30 bg-primary/5">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">进行中 / 待恢复的质量任务</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {activeRuns.map((run) => (
+                  <button
+                    type="button"
+                    key={run.id}
+                    className="flex w-full items-center justify-between rounded-lg border bg-card/70 p-3 text-left hover:bg-accent/50"
+                    onClick={() => router.push(`/projects/${run.projectId}/chapters/${run.chapterNo}`)}
+                  >
+                    <div>
+                      <div className="text-sm font-medium">{run.project?.title || "未命名项目"} · 第 {run.chapterNo} 章</div>
+                      <div className="text-xs text-muted-foreground">{run.status} · {run.callCount}/{run.callBudget} 次调用</div>
+                    </div>
+                    <span className="text-sm text-primary">继续 →</span>
+                  </button>
+                ))}
+              </CardContent>
+            </Card>
+          )}
 
           {/* Create Form */}
           <Card>
