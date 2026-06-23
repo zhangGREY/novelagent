@@ -1,4 +1,4 @@
-import { prisma } from '../../lib/prisma'
+import { prisma, PrismaTransaction } from '../../lib/prisma'
 import { AppError, ErrorCode } from '../../utils/errors'
 
 export interface ProposedCanonFact {
@@ -153,10 +153,27 @@ export class StoryCanonService {
     chapterNo: number,
     sourceId: string,
     proposedFacts: ProposedCanonFact[],
+    tx?: PrismaTransaction,
   ) {
+    const client = tx ?? prisma
     const created = []
     for (const fact of proposedFacts) {
-      const previous = await prisma.storyCanonFact.findMany({
+      const alreadyApplied = await client.storyCanonFact.findFirst({
+        where: {
+          projectId,
+          sourceType: 'AUTHOR_DECISION',
+          sourceId,
+          category: fact.category,
+          subject: fact.subject,
+          predicate: fact.predicate,
+          value: stringify(fact.value),
+        },
+      })
+      if (alreadyApplied) {
+        created.push(alreadyApplied)
+        continue
+      }
+      const previous = await client.storyCanonFact.findMany({
         where: {
           projectId,
           subject: fact.subject,
@@ -164,7 +181,7 @@ export class StoryCanonService {
           status: 'ACTIVE',
         },
       })
-      const replacement = await prisma.storyCanonFact.create({
+      const replacement = await client.storyCanonFact.create({
         data: {
           projectId,
           category: fact.category,
@@ -178,7 +195,7 @@ export class StoryCanonService {
         },
       })
       if (previous.length > 0) {
-        await prisma.storyCanonFact.updateMany({
+        await client.storyCanonFact.updateMany({
           where: { id: { in: previous.map((item) => item.id) } },
           data: {
             status: 'SUPERSEDED',
