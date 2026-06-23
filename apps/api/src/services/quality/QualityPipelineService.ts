@@ -11,6 +11,7 @@ import { projectLock } from '../../utils/projectLock'
 import { AppError, ErrorCode } from '../../utils/errors'
 import { qualityStepExecutor } from './QualityStepExecutor'
 import { qualityJobRunner } from './QualityJobRunner'
+import { promptService } from '../PromptService'
 import {
   chapterComposer,
   scenePlanner,
@@ -258,6 +259,8 @@ export class QualityPipelineService {
     input: unknown,
   ): Promise<T> {
     const config = STEP_CONFIG[stepType]
+    const inputObj = (input || {}) as Record<string, unknown>
+    const prompt = promptService.render(config.stage, inputObj)
     const result = await qualityStepExecutor.execute<T>({
       runId,
       stepType,
@@ -265,7 +268,7 @@ export class QualityPipelineService {
       stage: config.stage,
       round,
       input,
-      prompt: JSON.stringify(input),
+      prompt,
     })
     return result.data
   }
