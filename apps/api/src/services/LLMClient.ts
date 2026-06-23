@@ -20,6 +20,10 @@ function getTimeoutMs(stage: string): number {
   if (stage && stage === 'chapter') {
     return Math.max(baseTimeout, 300_000)
   }
+  // Quality pipeline steps: draft/revision produce long content, reviews analyze long chapters
+  if (stage && stage.startsWith('quality_')) {
+    return Math.max(baseTimeout, 360_000)
+  }
   return baseTimeout
 }
 
