@@ -1,8 +1,10 @@
 export interface LLMGenerateInput {
   stage: string
   prompt: string
+  provider?: string
   model?: string
   temperature?: number
+  maxTokens?: number
 }
 
 export interface LLMGenerateOutput {
@@ -10,6 +12,8 @@ export interface LLMGenerateOutput {
   modelName: string
   provider: string
   durationMs: number
+  inputTokens?: number
+  outputTokens?: number
 }
 
 export interface AiLogDto {

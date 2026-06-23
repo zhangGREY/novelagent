@@ -15,6 +15,10 @@ export class ChapterVersionRepository {
     return (tx ?? prisma).chapterVersion.findUnique({ where: { id } })
   }
 
+  async findByOperationKey(operationKey: string, tx?: PrismaTransaction) {
+    return (tx ?? prisma).chapterVersion.findUnique({ where: { operationKey } })
+  }
+
   async findMaxVersionNo(chapterId: string, tx?: PrismaTransaction) {
     const result = await (tx ?? prisma).chapterVersion.findFirst({ where: { chapterId }, orderBy: { versionNo: 'desc' }, select: { versionNo: true } })
     return result?.versionNo || 0

@@ -44,11 +44,19 @@ function isRetryableError(error: unknown): boolean {
 }
 
 function extractChapterNo(prompt: string, fallback = 1) {
-  const patterns = [/第\s*(\d+)\s*章/, /chapterNo["']?\s*[:=]\s*["']?(\d+)/i, /"chapterNo"\s*:\s*(\d+)/]
-  for (const pattern of patterns) {
-    const match = prompt.match(pattern)
+  const structuredPatterns = [
+    /"chapterNo"\s*:\s*(\d+)/,
+    /chapterNo["']?\s*[:=]\s*["']?(\d+)/i,
+  ]
+  for (const pattern of structuredPatterns) {
+    const globalPattern = new RegExp(pattern.source, `${pattern.flags.replace('g', '')}g`)
+    const matches = [...prompt.matchAll(globalPattern)]
+    const match = matches.at(-1)
     if (match) return parseInt(match[1], 10)
   }
+  const chapterMatches = [...prompt.matchAll(/第\s*(\d+)\s*章/g)]
+  const lastChapterMatch = chapterMatches.at(-1)
+  if (lastChapterMatch) return parseInt(lastChapterMatch[1], 10)
   return fallback
 }
 
@@ -398,6 +406,135 @@ function mockResponse(stage: string, prompt: string) {
         wordCount: composedContent.replace(/\s+/g, '').length,
       }
     }
+    case 'quality_brief':
+      return {
+        chapterNo,
+        title: `第${chapterNo}章质量写作简报`,
+        beats: ['试炼规则突变', '主角识破丹火陷阱', '公开反击并留下龙城钩子'],
+        requiredFacts: ['林焱只能使用龙魂推演丹方', '林焱当前位于丹宗外门'],
+        forbiddenChanges: ['不得无代价越级突破', '不得新增瞬移能力'],
+      }
+    case 'quality_draft':
+      return {
+        chapterNo,
+        title: `第${chapterNo}章 丹道试炼`,
+        content: `第${chapterNo}章质量初稿。林焱站在丹宗外门试炼场，没有贸然出手。他借龙魂推演丹火流向，识破外门弟子布下的陷阱，在众人质疑中炼成新丹。苏瑶发现异火波动指向龙城，而场外还有真正的敌人在观察。`,
+        proposedFacts: [
+          { category: 'LOCATION', subject: '林焱', predicate: 'location', value: '丹宗外门', evidence: '林焱站在丹宗外门试炼场' },
+        ],
+      }
+    case 'quality_consistency_review':
+      return {
+        score: 92,
+        issues: [],
+        proposedFacts: [
+          { category: 'LOCATION', subject: '林焱', predicate: 'location', value: '丹宗外门', evidence: '林焱站在丹宗外门试炼场' },
+        ],
+      }
+    case 'quality_narrative_review':
+      return {
+        score: 86,
+        issues: [
+          { severity: 'MEDIUM', code: 'NARRATIVE_STAKES', message: '失败代价还可更具体', evidence: '试炼失败后果未展开', suggestedFix: '补充被逐出外门的直接代价' },
+        ],
+      }
+    case 'quality_style_review':
+      return {
+        score: 84,
+        issues: [
+          { severity: 'LOW', code: 'STYLE_REACTION', message: '围观反应略少', evidence: '众人质疑一笔带过', suggestedFix: '增加一处具体反应' },
+        ],
+      }
+    case 'quality_revision':
+      return {
+        chapterNo,
+        title: `第${chapterNo}章 丹道试炼`,
+        revisedContent: `第${chapterNo}章优化正文。林焱站在丹宗外门试炼场，若今日失败，他将失去外门资格。他没有贸然出手，而是先观察丹火流向，再借龙魂推演阵纹破绽。对手引爆陷阱时，他稳住丹炉，在一片惊呼中炼成新丹。苏瑶随即发现异火波动指向龙城；场外，那道真正危险的视线仍未移开。`,
+        appliedIssueCodes: ['NARRATIVE_STAKES', 'STYLE_REACTION'],
+        proposedFacts: [
+          { category: 'LOCATION', subject: '林焱', predicate: 'location', value: '丹宗外门', evidence: '林焱站在丹宗外门试炼场' },
+        ],
+      }
+    case 'quality_final_review':
+      return {
+        overallScore: 88,
+        consistencyScore: 92,
+        narrativeScore: 86,
+        styleScore: 84,
+        issues: [],
+        proposedFacts: [
+          { category: 'LOCATION', subject: '林焱', predicate: 'location', value: '丹宗外门', evidence: '林焱站在丹宗外门试炼场' },
+        ],
+      }
+    case 'quality_memory_extract':
+      return {
+        summary: {
+          summary: `第${chapterNo}章中，林焱识破丹火陷阱并完成公开反击，龙城线索继续推进。`,
+          keyEvents: ['林焱识破丹火陷阱', '林焱炼成新丹', '异火波动指向龙城'],
+          characterChanges: [{ characterName: '林焱', change: '面对公开压力时更加主动' }],
+          newClues: ['异火波动与龙城有关'],
+          newForeshadowing: ['场外真正敌人的视线'],
+          unresolvedConflicts: ['丹宗外门竞争仍在继续'],
+          nextChapterHint: '追查场外观察者与龙城的关系',
+        },
+        events: [
+          {
+            eventType: 'PLOT_ADVANCE',
+            title: '丹宗试炼公开反击',
+            description: '林焱识破丹火陷阱并炼成新丹。',
+            involvedCharacters: ['林焱', '苏瑶'],
+            location: '丹宗外门',
+            cause: '外门弟子布下丹火陷阱',
+            consequence: '林焱声望提升并引起隐藏敌人注意',
+            importance: 4,
+          },
+        ],
+        characterStates: [
+          {
+            characterName: '林焱',
+            location: '丹宗外门',
+            physicalStatus: '状态稳定',
+            powerLevel: '炼体',
+            currentGoal: '追查龙城线索',
+            emotionalState: '坚定',
+            relationshipState: { 苏瑶: '信任加深' },
+            knownSecrets: ['龙魂存在'],
+            injuriesOrLimits: [],
+            recentActions: ['识破丹火陷阱', '炼成新丹'],
+          },
+        ],
+        foreshadowing: [
+          {
+            content: `第${chapterNo}章场外真正敌人的视线`,
+            purpose: '引出龙城势力',
+            relatedCharacters: ['林焱'],
+            expectedResolveChapterNo: chapterNo + 5,
+            importance: 4,
+          },
+        ],
+        canonFacts: [
+          { category: 'LOCATION', subject: '林焱', predicate: 'location', value: '丹宗外门', evidence: '林焱在丹宗外门完成试炼' },
+          { category: 'MOTIVATION', subject: '林焱', predicate: 'currentGoal', value: '追查龙城线索', evidence: '异火波动指向龙城' },
+        ],
+        qualityMetrics: {
+          overallScore: 88,
+          coolPointScore: 86,
+          conflictScore: 85,
+          rhythmScore: 84,
+          hookScore: 88,
+          characterScore: 84,
+          commercialScore: 86,
+        },
+        tension: {
+          conflictLevel: 8,
+          coolPointLevel: 8,
+          crisisLevel: 7,
+          emotionLevel: 7,
+          infoDensity: 7,
+          hookLevel: 9,
+          overallTension: 8,
+        },
+      }
     default:
       return { message: 'Mock response for ' + stage, chapterNo }
   }
@@ -407,10 +544,11 @@ class LLMClient {
   async generate(input: LLMGenerateInput): Promise<LLMGenerateOutput> {
     const startTime = Date.now()
     const config = await llmConfigStore.getActiveConfig()
-    if (config.provider === 'mock') return this.mockGenerate(input, startTime)
+    const provider = input.provider || config.provider
+    if (provider === 'mock') return this.mockGenerate(input, startTime)
     return withRetry(async () => {
-      if (config.provider === 'openai') return this.openaiGenerate(input, startTime)
-      throw new Error('Unknown LLM provider: ' + config.provider)
+      if (provider === 'openai') return this.openaiGenerate(input, startTime)
+      throw new Error('Unknown LLM provider: ' + provider)
     }, 2, 2000)
   }
 
@@ -421,6 +559,8 @@ class LLMClient {
       modelName: 'mock-model',
       provider: 'mock',
       durationMs: Date.now() - startTime,
+      inputTokens: Math.ceil(input.prompt.length / 2),
+      outputTokens: Math.ceil(JSON.stringify(mockResponse(input.stage, input.prompt)).length / 2),
     }
   }
 
@@ -439,12 +579,19 @@ class LLMClient {
       const response = await fetch(baseUrl + '/chat/completions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey },
-        body: JSON.stringify({ model, messages: [{ role: 'user', content: input.prompt }], temperature: input.temperature ?? 0.7, max_tokens: 16384 }),
+        body: JSON.stringify({ model, messages: [{ role: 'user', content: input.prompt }], temperature: input.temperature ?? 0.7, max_tokens: input.maxTokens ?? 16384 }),
         signal: controller.signal,
       })
       if (!response.ok) throw new Error('OpenAI API error: ' + response.status + ' ' + await response.text())
       const data = await response.json()
-      return { rawText: data.choices?.[0]?.message?.content || '', modelName: model, provider: 'openai', durationMs: Date.now() - startTime }
+      return {
+        rawText: data.choices?.[0]?.message?.content || '',
+        modelName: model,
+        provider: 'openai',
+        durationMs: Date.now() - startTime,
+        inputTokens: data.usage?.prompt_tokens,
+        outputTokens: data.usage?.completion_tokens,
+      }
     } catch (error: unknown) {
       if (error instanceof Error && error.name === 'AbortError') {
         throw new Error('LLM request timed out after ' + timeoutMs + 'ms')

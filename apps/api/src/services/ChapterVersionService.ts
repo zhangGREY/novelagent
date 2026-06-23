@@ -14,7 +14,13 @@ export class ChapterVersionService {
     content: string
     changeReason?: string
     source?: string
+    operationKey?: string
+    qualityRunId?: string
   }, tx?: PrismaTransaction) {
+    if (input.operationKey) {
+      const existing = await chapterVersionRepository.findByOperationKey(input.operationKey, tx)
+      if (existing) return existing
+    }
     const maxVersion = await chapterVersionRepository.findMaxVersionNo(input.chapterId, tx)
     const versionNo = maxVersion + 1
 

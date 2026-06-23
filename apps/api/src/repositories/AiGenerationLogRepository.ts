@@ -12,6 +12,12 @@ export class AiGenerationLogRepository {
     success: boolean
     errorMessage?: string
     durationMs?: number
+    qualityRunId?: string
+    qualityStepId?: string
+    inputTokens?: number
+    outputTokens?: number
+    retryCount?: number
+    errorCategory?: string
   }, tx?: PrismaTransaction) {
     return (tx ?? prisma).aiGenerationLog.create({ data: input })
   }
