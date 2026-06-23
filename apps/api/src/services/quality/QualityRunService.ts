@@ -41,7 +41,7 @@ export class QualityRunService {
           status: QualityRunStatus.QUEUED,
           currentStep: QualityStepType.BRIEF,
           activeKey: input.projectId,
-          callBudget: input.mode === 'scene' ? 14 : 10,
+          callBudget: input.mode === 'scene' ? 30 : 10,
         },
         include: { steps: true, issues: true, decisions: true },
       })
