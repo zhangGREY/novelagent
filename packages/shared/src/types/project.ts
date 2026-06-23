@@ -27,6 +27,7 @@ export interface UpdateProjectInput {
   lastGeneratedChapterNo?: number
   lastAcceptedChapterNo?: number
   preferences?: Record<string, any>
+  workflowMode?: 'QUALITY' | 'CLASSIC'
 }
 
 export interface ProjectDto {
@@ -42,6 +43,7 @@ export interface ProjectDto {
   lastGeneratedChapterNo?: number
   lastAcceptedChapterNo?: number
   preferences?: Record<string, any>
+  workflowMode?: 'QUALITY' | 'CLASSIC'
   createdAt: string
   updatedAt: string
 }

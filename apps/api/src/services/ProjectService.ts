@@ -19,6 +19,7 @@ function toDto(project: any): ProjectDto {
     selectedConceptId: project.selectedConceptId ?? undefined,
     lastGeneratedChapterNo: project.lastGeneratedChapterNo ?? undefined,
     lastAcceptedChapterNo: project.lastAcceptedChapterNo ?? undefined,
+    workflowMode: project.workflowMode,
     createdAt: project.createdAt instanceof Date ? project.createdAt.toISOString() : project.createdAt,
     updatedAt: project.updatedAt instanceof Date ? project.updatedAt.toISOString() : project.updatedAt,
   }

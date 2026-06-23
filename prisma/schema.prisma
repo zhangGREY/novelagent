@@ -20,6 +20,7 @@ model NovelProject {
   lastGeneratedChapterNo Int?     @default(1)
   lastAcceptedChapterNo  Int?     @default(1)
   preferences            String?
+  workflowMode           String   @default("QUALITY")
 
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
@@ -54,6 +55,11 @@ model NovelProject {
   sceneStatePatches      SceneStatePatch[]
   sceneLoopRuns          SceneLoopRun[]
   chapterCompositions    ChapterComposition[]
+  qualityRuns            QualityRun[]
+  qualitySteps           QualityStep[]
+  qualityIssues          QualityIssue[]
+  qualityDecisions       QualityDecision[]
+  canonFacts             StoryCanonFact[]
 }
 
 model NovelConcept {
@@ -424,6 +430,12 @@ model AiGenerationLog {
   success      Boolean  @default(false)
   errorMessage String?
   durationMs   Int?
+  qualityRunId String?
+  qualityStepId String?
+  inputTokens  Int?
+  outputTokens Int?
+  retryCount   Int?     @default(0)
+  errorCategory String?
 
   createdAt    DateTime @default(now())
 
@@ -431,6 +443,7 @@ model AiGenerationLog {
 
   @@index([projectId])
   @@index([stage])
+  @@index([qualityRunId])
 }
 
 model ChapterSummary {
@@ -631,6 +644,8 @@ model ChapterVersion {
 
   changeReason    String?
   source          String   @default("system")
+  operationKey    String?  @unique
+  qualityRunId    String?
 
   createdAt       DateTime @default(now())
 
@@ -639,6 +654,7 @@ model ChapterVersion {
 
   @@unique([chapterId, versionNo])
   @@index([projectId, chapterNo])
+  @@index([qualityRunId])
 }
 
 model LiveStateCache {
@@ -665,6 +681,157 @@ model LLMSettings {
   baseUrl   String   @default("https://api.openai.com/v1")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+model QualityRun {
+  id                String   @id @default(cuid())
+  projectId         String
+  chapterNo         Int
+  mode              String   @default("chapter")
+  status            String   @default("QUEUED")
+  currentStep       String?
+  activeKey         String?  @unique
+  callBudget        Int      @default(10)
+  callCount         Int      @default(0)
+  revisionRound     Int      @default(0)
+  cancelRequested   Boolean  @default(false)
+  inputSnapshot     String?
+  gateResult        String?
+  draftVersionId    String?
+  revisedVersionId  String?
+  acceptedVersionId String?
+  errorMessage      String?
+  heartbeatAt       DateTime?
+  startedAt         DateTime?
+  completedAt       DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  project           NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  steps             QualityStep[]
+  issues            QualityIssue[]
+  decisions         QualityDecision[]
+
+  @@index([projectId, chapterNo])
+  @@index([status])
+}
+
+model QualityStep {
+  id                String   @id @default(cuid())
+  runId             String
+  projectId         String
+  chapterNo         Int
+  stepType          String
+  round             Int      @default(1)
+  role              String
+  status            String   @default("PENDING")
+  idempotencyKey    String   @unique
+  modelName         String?
+  provider          String?
+  prompt            String?
+  inputJson         String?
+  outputJson        String?
+  rawResponse       String?
+  attemptCount      Int      @default(0)
+  inputTokens       Int?
+  outputTokens      Int?
+  estimatedCost     Float?
+  durationMs        Int?
+  errorCategory     String?
+  errorMessage      String?
+  startedAt         DateTime?
+  completedAt       DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  run               QualityRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  project           NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([runId, stepType])
+  @@index([projectId, chapterNo])
+  @@index([status])
+}
+
+model QualityIssue {
+  id                String   @id @default(cuid())
+  runId             String
+  projectId         String
+  chapterNo         Int
+  dimension         String
+  severity          String
+  code              String
+  message           String
+  evidence          String
+  canonFactId       String?
+  canonSource        String?
+  suggestedFix      String?
+  status            String   @default("OPEN")
+  fixedByStepId     String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  run               QualityRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  project           NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([runId, dimension])
+  @@index([projectId, chapterNo])
+  @@index([severity, status])
+}
+
+model StoryCanonFact {
+  id                String   @id @default(cuid())
+  projectId         String
+  category          String
+  subject           String
+  predicate         String
+  value             String
+  sourceType        String
+  sourceId          String
+  evidence          String?
+  confidence        Float    @default(1)
+  validFromChapter  Int      @default(0)
+  validToChapter    Int?
+  status            String   @default("ACTIVE")
+  supersededById    String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  project           NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, category])
+  @@index([projectId, subject, predicate])
+  @@index([projectId, status])
+}
+
+model QualityDecision {
+  id             String   @id @default(cuid())
+  runId          String
+  projectId      String
+  chapterNo      Int
+  action         String
+  versionId      String?
+  overrideReason String?
+  createdAt      DateTime @default(now())
+
+  run            QualityRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  project        NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([runId])
+  @@index([projectId, chapterNo])
+}
+
+model LLMRoleConfig {
+  id                    String   @id @default(cuid())
+  role                  String   @unique
+  provider              String?
+  model                 String?
+  temperature           Float?
+  maxTokens             Int?
+  inputPricePerMillion  Float?
+  outputPricePerMillion Float?
+  isActive              Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 }
 
 model KnowledgeEntry {
