@@ -2,7 +2,7 @@ import { FastifyInstance } from 'fastify'
 import { orchestrator } from '../services/NovelOrchestrator'
 import { outlineRepository } from '../repositories/OutlineRepository'
 import { outlineGenerator } from '../services/OutlineGenerator'
-import { projectIdParam, outlineIdParam } from '../utils/routeSchemas'
+import { projectIdParam, outlineIdParam, extendOutlineBody } from '../utils/routeSchemas'
 import { parsePagination } from '../utils/pagination'
 
 export async function outlineRoutes(server: FastifyInstance) {
@@ -27,7 +27,7 @@ export async function outlineRoutes(server: FastifyInstance) {
     }
   })
 
-  server.post('/projects/:id/outlines/extend', { schema: { params: projectIdParam } }, async (request) => {
+  server.post('/projects/:id/outlines/extend', { schema: { params: projectIdParam, body: extendOutlineBody } }, async (request) => {
     const { id } = request.params as { id: string }
     const body = (request.body || {}) as { startChapterNo?: number; count?: number }
     const outlines = await outlineGenerator.extend(id, body)

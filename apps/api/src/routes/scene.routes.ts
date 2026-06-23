@@ -8,7 +8,7 @@ import {
   sceneValidator,
   sceneWriter,
 } from '../services/scene/V30SceneServices'
-import { chapterNoParam, sceneNoParam, parseIntParam } from '../utils/routeSchemas'
+import { chapterNoParam, sceneNoParam, parseIntParam, planSceneBody, generateLoopBody } from '../utils/routeSchemas'
 
 function ids(request: any) {
   const params = request.params as { id: string; chapterNo: string; sceneNo?: string; loopRunId?: string }
@@ -21,7 +21,7 @@ function ids(request: any) {
 }
 
 export async function sceneRoutes(server: FastifyInstance) {
-  server.post('/projects/:id/chapters/:chapterNo/scenes/plan', { schema: { params: chapterNoParam } }, async (request) => {
+  server.post('/projects/:id/chapters/:chapterNo/scenes/plan', { schema: { params: chapterNoParam, body: planSceneBody } }, async (request) => {
     const { projectId, chapterNo } = ids(request)
     const body = (request.body || {}) as { forceRegenerate?: boolean }
     return { success: true, data: await scenePlanner.planChapter({ projectId, chapterNo, forceRegenerate: body.forceRegenerate }) }
@@ -79,7 +79,7 @@ export async function sceneRoutes(server: FastifyInstance) {
     return { success: true, data: scene.repairs }
   })
 
-  server.post('/projects/:id/chapters/:chapterNo/scenes/generate-loop', { schema: { params: chapterNoParam } }, async (request) => {
+  server.post('/projects/:id/chapters/:chapterNo/scenes/generate-loop', { schema: { params: chapterNoParam, body: generateLoopBody } }, async (request) => {
     const { projectId, chapterNo } = ids(request)
     const body = (request.body || {}) as { forceReplan?: boolean; maxRepairRounds?: number; autoCompose?: boolean }
     return { success: true, data: await reactiveGenerationLoop.generateChapterByScenes({ projectId, chapterNo, options: body }) }

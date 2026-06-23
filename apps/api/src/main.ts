@@ -23,6 +23,7 @@ import { liveStateCacheRoutes } from './routes/liveStateCache.routes'
 import { v25Routes } from './routes/v25.routes'
 import { sceneRoutes } from './routes/scene.routes'
 import { qualityRoutes } from './routes/quality.routes'
+import { lockRoutes } from './routes/lock.routes'
 import { logger } from './utils/logger'
 import { handleHttpError } from './utils/httpErrorHandler'
 import { registerAllPrompts } from './prompts/index'
@@ -86,6 +87,7 @@ async function main() {
   server.register(v25Routes, { prefix: '/api' })
   server.register(sceneRoutes, { prefix: '/api' })
   server.register(qualityRoutes, { prefix: '/api' })
+  server.register(lockRoutes, { prefix: '/api' })
 
   // Desktop mode: serve static web files + SPA fallback.
   // API routes (registered above) are matched first by Fastify's router.

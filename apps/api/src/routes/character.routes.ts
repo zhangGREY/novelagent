@@ -2,7 +2,7 @@ import { FastifyInstance } from 'fastify'
 import { orchestrator } from '../services/NovelOrchestrator'
 import { characterGenerator } from '../services/CharacterGenerator'
 import { characterRepository } from '../repositories/CharacterRepository'
-import { projectIdParam } from '../utils/routeSchemas'
+import { projectIdParam, addCharacterBody, updateCharacterBody } from '../utils/routeSchemas'
 import { AppError, ErrorCode } from '../utils/errors'
 
 const characterIdParam = {
@@ -34,7 +34,7 @@ export async function characterRoutes(server: FastifyInstance) {
     return { success: true, data: characters.map(deserializeCharacter) }
   })
 
-  server.post('/projects/:id/characters/add', { schema: { params: projectIdParam } }, async (request) => {
+  server.post('/projects/:id/characters/add', { schema: { params: projectIdParam, body: addCharacterBody } }, async (request) => {
     const { id } = request.params as { id: string }
     const body = request.body as { character?: any; aiGenerate?: boolean; requirement?: string }
     if (body.aiGenerate && body.requirement) {
@@ -48,7 +48,7 @@ export async function characterRoutes(server: FastifyInstance) {
     return { success: true, data: character }
   })
 
-  server.patch('/projects/:id/characters/:characterId', { schema: { params: characterIdParam } }, async (request) => {
+  server.patch('/projects/:id/characters/:characterId', { schema: { params: characterIdParam, body: updateCharacterBody } }, async (request) => {
     const { id, characterId } = request.params as { id: string; characterId: string }
     const body = request.body as any
     const existing = await characterRepository.findById(characterId)

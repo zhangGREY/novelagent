@@ -15,33 +15,11 @@ import { memoryPipelineService } from './MemoryPipelineService'
 import { chapterVersionService } from './ChapterVersionService'
 import { projectResetService } from './ProjectResetService'
 import { projectLock } from '../utils/projectLock'
-import { workflowRecoveryService } from './WorkflowRecoveryService'
 import { experienceEvaluationService, tensionCurveService } from './V25KnowledgeServices'
 import { projectRepository } from '../repositories/ProjectRepository'
 import { chapterRepository } from '../repositories/ChapterRepository'
 import { conceptRepository } from '../repositories/ConceptRepository'
 import { outlineRepository } from '../repositories/OutlineRepository'
-import { settingRepository } from '../repositories/SettingRepository'
-import { characterRepository } from '../repositories/CharacterRepository'
-import { chapterSummaryRepository } from '../repositories/ChapterSummaryRepository'
-import { storyEventRepository } from '../repositories/StoryEventRepository'
-import { characterStateRepository } from '../repositories/CharacterStateRepository'
-import { foreshadowingRepository } from '../repositories/ForeshadowingRepository'
-import { eventLogRepository } from '../repositories/EventLogRepository'
-import { temporalStateRepository } from '../repositories/TemporalStateRepository'
-import { liveStateCacheRepository } from '../repositories/LiveStateCacheRepository'
-import { snapshotRepository } from '../repositories/SnapshotRepository'
-import { reviewRepository } from '../repositories/ReviewRepository'
-import { scenePlanRepository } from '../repositories/ScenePlanRepository'
-import { sceneDraftRepository } from '../repositories/SceneDraftRepository'
-import { sceneValidationRepository } from '../repositories/SceneValidationRepository'
-import { sceneRepairRepository } from '../repositories/SceneRepairRepository'
-import { sceneStatePatchRepository } from '../repositories/SceneStatePatchRepository'
-import { sceneLoopRunRepository } from '../repositories/SceneLoopRunRepository'
-import { chapterCompositionRepository } from '../repositories/ChapterCompositionRepository'
-import { experienceEvaluationRepository } from '../repositories/ExperienceEvaluationRepository'
-import { tensionCurvePointRepository } from '../repositories/TensionCurvePointRepository'
-import { chapterVersionRepository } from '../repositories/ChapterVersionRepository'
 import { ProjectStateGuard } from './ProjectStateGuard'
 import { AppError, ErrorCode } from '../utils/errors'
 import { logger } from '../utils/logger'
@@ -513,27 +491,6 @@ export class NovelOrchestrator {
     return projectLock.runExclusive(projectId, 'resetToStage', () =>
       projectResetService.reset(projectId, targetStage)
     )
-  }
-
-  // ─── Workflow recovery ─────────────────────────────────────────────
-
-  /**
-   * If the project is in a recoverable status (e.g., FAILED or stuck in an intermediate state),
-   * attempt to recover it to a valid status based on existing data.
-   */
-  private async preserveRecoverableStatus(projectId: string, error: any): Promise<void> {
-    try {
-      const recovery = await workflowRecoveryService.inferProjectStatus(projectId)
-      if (recovery.recoverable && recovery.inferredStatus !== 'FAILED') {
-        logger.warn('Preserving recoverable status for project ' + projectId + ': ' + recovery.inferredStatus + ' (' + recovery.reason + ')')
-        await projectRepository.update(projectId, { status: recovery.inferredStatus, currentStage: recovery.inferredStatus })
-      } else {
-        await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED')
-      }
-    } catch (recoveryError) {
-      logger.error('Recovery also failed for project ' + projectId + ': ' + String(recoveryError))
-      await projectRepository.updateStatus(projectId, 'FAILED', 'FAILED')
-    }
   }
 
   // ─── Test utility ──────────────────────────────────────────────────

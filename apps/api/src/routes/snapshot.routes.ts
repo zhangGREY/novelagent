@@ -1,6 +1,6 @@
 import { FastifyInstance } from 'fastify'
 import { snapshotService } from '../services/SnapshotService'
-import { projectIdParam, snapshotIdParam } from '../utils/routeSchemas'
+import { projectIdParam, snapshotIdParam, createSnapshotBody } from '../utils/routeSchemas'
 
 export async function snapshotRoutes(server: FastifyInstance) {
   server.get('/projects/:id/snapshots', { schema: { params: projectIdParam } }, async (request, reply) => {
@@ -9,7 +9,7 @@ export async function snapshotRoutes(server: FastifyInstance) {
     return { success: true, data: snapshots }
   })
 
-  server.post('/projects/:id/snapshots', { schema: { params: projectIdParam } }, async (request, reply) => {
+  server.post('/projects/:id/snapshots', { schema: { params: projectIdParam, body: createSnapshotBody } }, async (request, reply) => {
     const { id } = request.params as { id: string }
     const body = request.body as any
     const snapshot = await snapshotService.createSnapshot({

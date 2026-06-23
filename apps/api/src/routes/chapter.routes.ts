@@ -4,7 +4,7 @@ import { chapterRepository } from '../repositories/ChapterRepository'
 import { reviewRepository } from '../repositories/ReviewRepository'
 import { reviewGenerator } from '../services/ReviewGenerator'
 import { aiLogRepository } from '../repositories/AiGenerationLogRepository'
-import { projectIdParam, chapterNoParam, parseIntParam } from '../utils/routeSchemas'
+import { projectIdParam, chapterNoParam, parseIntParam, generateChapterBody } from '../utils/routeSchemas'
 import { parsePagination } from '../utils/pagination'
 
 function parseJson(value: any, fallback: any = null) {
@@ -57,7 +57,7 @@ function toReviewDto(review: any) {
 }
 
 export async function chapterRoutes(server: FastifyInstance) {
-  server.post('/projects/:id/chapters/generate', { schema: { params: projectIdParam } }, async (request) => {
+  server.post('/projects/:id/chapters/generate', { schema: { params: projectIdParam, body: generateChapterBody } }, async (request) => {
     const { id } = request.params as { id: string }
     const body = (request.body || {}) as { chapterNo?: number; mode?: 'chapter' | 'scene' }
     const chapterNo = body.chapterNo || 1

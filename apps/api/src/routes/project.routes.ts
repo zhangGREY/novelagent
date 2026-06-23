@@ -8,10 +8,9 @@ import {
   type ResetTargetStage,
   RESET_TARGET_STAGES,
 } from '@novel-agent/shared'
-import { AppError, ErrorCode } from '../utils/errors'
 import { dashboardService } from '../services/DashboardService'
 import { riskSuggestionService } from '../services/RiskSuggestionService'
-import { projectIdParam, suggestionIdParam } from '../utils/routeSchemas'
+import { projectIdParam, suggestionIdParam, createProjectBody, updateProjectBody } from '../utils/routeSchemas'
 import { parsePagination } from '../utils/pagination'
 
 function exportFileName(title?: string | null) {
@@ -59,11 +58,12 @@ function buildChaptersText(project: any) {
 }
 
 export async function projectRoutes(server: FastifyInstance) {
-  server.post('/projects', async (request, reply) => {
+  server.post('/projects', {
+    schema: {
+      body: createProjectBody,
+    },
+  }, async (request, reply) => {
     const body = request.body as CreateProjectInput
-    if (!body.title?.trim() || !body.genre || !body.style || !body.lengthType) {
-      throw new AppError(ErrorCode.VALIDATION_ERROR, 'title, genre, style, lengthType are required')
-    }
     const project = await projectService.createProject(body)
     reply.status(201).send({ success: true, data: project })
   })
@@ -122,7 +122,12 @@ export async function projectRoutes(server: FastifyInstance) {
     return { success: true, data: project }
   })
 
-  server.patch('/projects/:id', { schema: { params: projectIdParam } }, async (request) => {
+  server.patch('/projects/:id', {
+    schema: {
+      params: projectIdParam,
+      body: updateProjectBody,
+    },
+  }, async (request) => {
     const { id } = request.params as { id: string }
     const body = request.body as UpdateProjectInput
     const project = await projectService.updateProject(id, body)

@@ -5,7 +5,7 @@ import { qualityDecisionService } from '../services/quality/QualityDecisionServi
 import { qualityRunService } from '../services/quality/QualityRunService'
 import { qualityWorkerService } from '../services/quality/QualityWorkerService'
 import { AppError, ErrorCode } from '../utils/errors'
-import { parseIntParam } from '../utils/routeSchemas'
+import { parseIntParam, qualityRunBody, qualityDecisionBody } from '../utils/routeSchemas'
 
 function parseJson(value: string | null | undefined) {
   if (!value) return undefined
@@ -37,7 +37,9 @@ async function getOwnedRun(projectId: string, runId: string) {
 }
 
 export async function qualityRoutes(server: FastifyInstance) {
-  server.post('/projects/:id/chapters/:chapterNo/quality-runs', async (request) => {
+  server.post('/projects/:id/chapters/:chapterNo/quality-runs', {
+    schema: { body: qualityRunBody },
+  }, async (request) => {
     const { id, chapterNo } = request.params as { id: string; chapterNo: string }
     const body = (request.body || {}) as { mode?: 'chapter' | 'scene' }
     const run = await qualityRunService.createOrGetActive({
@@ -98,7 +100,9 @@ export async function qualityRoutes(server: FastifyInstance) {
     return { success: true, data: toRunDto(await getOwnedRun(id, runId)) }
   })
 
-  server.post('/projects/:id/quality-runs/:runId/decision', async (request) => {
+  server.post('/projects/:id/quality-runs/:runId/decision', {
+    schema: { body: qualityDecisionBody },
+  }, async (request) => {
     const { id, runId } = request.params as { id: string; runId: string }
     await getOwnedRun(id, runId)
     const body = request.body as {
