@@ -1,7 +1,29 @@
-﻿node_modules
+node_modules
 dist
 .next
 .env
 *.db
 *.db-journal
+*.db-shm
+*.db-wal
+*.tsbuildinfo
+*.log
 
+# Build output
+apps/web/out/
+
+# Desktop build artifacts
+desktop/
+scripts/
+
+# Local env overrides
+apps/web/.env.local
+
+# Playwright MCP
+.playwright-mcp/
+
+# E2E screenshots
+e2e-*.png
+
+# Windows artifacts
+nul

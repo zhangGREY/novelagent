@@ -19,6 +19,8 @@ model NovelProject {
   selectedConceptId      String?
   lastGeneratedChapterNo Int?     @default(1)
   lastAcceptedChapterNo  Int?     @default(1)
+  preferences            String?
+  workflowMode           String   @default("QUALITY")
 
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
@@ -35,6 +37,29 @@ model NovelProject {
   storyEvents            StoryEvent[]
   characterStates        CharacterState[]
   foreshadowingItems     ForeshadowingItem[]
+  temporalState          TemporalState?
+  eventLogs              EventLog[]
+  snapshots              StateSnapshot[]
+  chapterVersions        ChapterVersion[]
+  liveStateCache         LiveStateCache?
+  knowledgeEntries       KnowledgeEntry[]
+  styleCorpus            StyleCorpus[]
+  experienceEvaluations  ExperienceEvaluation[]
+  tensionCurvePoints     TensionCurvePoint[]
+  retrievalLogs          RetrievalLog[]
+  templateUsageLogs      TemplateUsageLog[]
+  scenePlans             ScenePlan[]
+  sceneDrafts            SceneDraft[]
+  sceneValidations       SceneValidation[]
+  sceneRepairs           SceneRepair[]
+  sceneStatePatches      SceneStatePatch[]
+  sceneLoopRuns          SceneLoopRun[]
+  chapterCompositions    ChapterComposition[]
+  qualityRuns            QualityRun[]
+  qualitySteps           QualityStep[]
+  qualityIssues          QualityIssue[]
+  qualityDecisions       QualityDecision[]
+  canonFacts             StoryCanonFact[]
 }
 
 model NovelConcept {
@@ -52,6 +77,9 @@ model NovelConcept {
   mainConflict        String?
   rhythm              String?
   recommendedReason   String?
+  targetAudience      String?
+  differentiation     String?
+  riskFlags           String?
   rawResponse         String?
 
   createdAt           DateTime @default(now())
@@ -97,6 +125,9 @@ model CharacterCard {
   relationship             String?
   growthArc                String?
   firstAppearanceChapter   Int?
+  innerConflict            String?
+  arcMilestones            String?
+  signatureLines           String?
   rawResponse              String?
 
   createdAt                DateTime @default(now())
@@ -121,6 +152,8 @@ model NovelOutline {
   foreshadowing      String?
   hook               String?
   expectedWordCount  Int?
+  tensionLevel       Int?
+  coolPointType      String?
   rawResponse        String?
 
   createdAt          DateTime @default(now())
@@ -142,6 +175,7 @@ model NovelChapter {
   polishedContent String?
   finalContent    String?
   status          String   @default("DRAFT")
+  generationMode  String   @default("chapter")
   wordCount       Int?
   rawResponse     String?
 
@@ -150,9 +184,192 @@ model NovelChapter {
 
   project         NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
   reviews         ChapterReview[]
+  versions        ChapterVersion[]
+  experienceEvaluations ExperienceEvaluation[]
+  tensionCurvePoints TensionCurvePoint[]
+  sceneDrafts     SceneDraft[]
+  chapterCompositions ChapterComposition[]
 
   @@index([projectId])
   @@unique([projectId, chapterNo])
+}
+
+model ScenePlan {
+  id                      String   @id @default(cuid())
+  projectId               String
+  chapterNo               Int
+  outlineId               String?
+  sceneNo                 Int
+  sceneTitle              String
+  sceneType               String
+  sceneGoal               String
+  location                String?
+  characters              String?
+  conflict                String?
+  tensionTarget           Int      @default(50)
+  coolPointTarget         Int      @default(50)
+  hookRequirement         String?
+  requiredEvents          String?
+  requiredStateChanges    String?
+  relatedTemplates        String?
+  relatedForeshadowing    String?
+  wordCountTarget        Int      @default(800)
+  status                  String   @default("PLANNED")
+  rawResponse             String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  project                 NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  drafts                  SceneDraft[]
+  validations             SceneValidation[]
+  repairs                 SceneRepair[]
+
+  @@unique([projectId, chapterNo, sceneNo])
+  @@index([projectId, chapterNo])
+  @@index([status])
+}
+
+model SceneDraft {
+  id              String   @id @default(cuid())
+  projectId       String
+  chapterId       String?
+  chapterNo       Int
+  scenePlanId     String
+  sceneNo         Int
+  content         String
+  wordCount       Int      @default(0)
+  generationMode  String   @default("scene")
+  usedContext     String?
+  usedTemplates   String?
+  usedRules       String?
+  status          String   @default("GENERATED")
+  rawResponse     String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  project         NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  chapter         NovelChapter? @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+  scenePlan       ScenePlan @relation(fields: [scenePlanId], references: [id], onDelete: Cascade)
+  validations     SceneValidation[]
+  repairs         SceneRepair[]
+  statePatches    SceneStatePatch[]
+
+  @@index([projectId, chapterNo])
+  @@index([scenePlanId])
+}
+
+model SceneValidation {
+  id                  String   @id @default(cuid())
+  projectId           String
+  chapterNo           Int
+  scenePlanId         String
+  sceneDraftId        String
+  overallScore        Int
+  goalAchieved        Boolean  @default(false)
+  consistencyScore    Int      @default(0)
+  characterScore      Int      @default(0)
+  conflictScore       Int      @default(0)
+  rhythmScore         Int      @default(0)
+  tensionScore        Int      @default(0)
+  hookScore           Int      @default(0)
+  problems            String?
+  suggestions         String?
+  needsRepair         Boolean  @default(false)
+  repairInstructions  String?
+  rawResponse         String?
+  createdAt           DateTime @default(now())
+
+  project             NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  scenePlan           ScenePlan @relation(fields: [scenePlanId], references: [id], onDelete: Cascade)
+  sceneDraft          SceneDraft @relation(fields: [sceneDraftId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, chapterNo])
+  @@index([needsRepair])
+}
+
+model SceneRepair {
+  id              String   @id @default(cuid())
+  projectId       String
+  chapterNo       Int
+  scenePlanId     String
+  sceneDraftId    String
+  repairRound     Int      @default(1)
+  beforeContent   String
+  afterContent    String
+  repairReason    String
+  repairResult    String?
+  createdAt       DateTime @default(now())
+
+  project         NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  scenePlan       ScenePlan @relation(fields: [scenePlanId], references: [id], onDelete: Cascade)
+  sceneDraft      SceneDraft @relation(fields: [sceneDraftId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, chapterNo])
+  @@index([scenePlanId])
+}
+
+model SceneStatePatch {
+  id                    String   @id @default(cuid())
+  projectId             String
+  chapterNo             Int
+  sceneNo               Int
+  sceneDraftId          String
+  characterChanges      String?
+  locationChanges       String?
+  conflictChanges       String?
+  foreshadowingChanges  String?
+  itemChanges           String?
+  powerChanges          String?
+  relationshipChanges   String?
+  eventCandidates       String?
+  appliedToLiveState    Boolean  @default(false)
+  appliedAt             DateTime?
+  createdAt             DateTime @default(now())
+
+  project               NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sceneDraft            SceneDraft @relation(fields: [sceneDraftId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, chapterNo])
+  @@index([sceneNo])
+}
+
+model SceneLoopRun {
+  id              String   @id @default(cuid())
+  projectId       String
+  chapterNo       Int
+  status          String   @default("RUNNING")
+  totalScenes     Int      @default(0)
+  completedScenes Int      @default(0)
+  repairedScenes  Int      @default(0)
+  failedScenes    Int      @default(0)
+  startedAt       DateTime @default(now())
+  finishedAt      DateTime?
+  errorMessage    String?
+
+  project         NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, chapterNo])
+  @@index([status])
+}
+
+model ChapterComposition {
+  id              String   @id @default(cuid())
+  projectId       String
+  chapterId       String?
+  chapterNo       Int
+  loopRunId       String?
+  sceneDraftIds   String
+  composedContent String
+  transitionNotes String?
+  polishNotes     String?
+  wordCount       Int      @default(0)
+  rawResponse     String?
+  createdAt       DateTime @default(now())
+
+  project         NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  chapter         NovelChapter? @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, chapterNo])
 }
 
 model ChapterReview {
@@ -213,6 +430,12 @@ model AiGenerationLog {
   success      Boolean  @default(false)
   errorMessage String?
   durationMs   Int?
+  qualityRunId String?
+  qualityStepId String?
+  inputTokens  Int?
+  outputTokens Int?
+  retryCount   Int?     @default(0)
+  errorCategory String?
 
   createdAt    DateTime @default(now())
 
@@ -220,6 +443,7 @@ model AiGenerationLog {
 
   @@index([projectId])
   @@index([stage])
+  @@index([qualityRunId])
 }
 
 model ChapterSummary {
@@ -318,4 +542,469 @@ model ForeshadowingItem {
   @@index([projectId])
   @@index([projectId, status])
   @@index([projectId, createdChapterNo])
+}
+
+model TemporalState {
+  id                    String   @id @default(cuid())
+  projectId             String   @unique
+
+  currentChapterNo      Int      @default(0)
+  currentVolumeNo       Int?
+
+  globalStorySummary    String   @default("")
+  currentVolumeSummary  String?
+  currentArcSummary     String?
+
+  activeConflicts       String?
+  activeForeshadowing   String?
+  activeCharacters      String?
+  currentLocations      String?
+  worldState            String?
+  powerSystemState      String?
+  relationshipState     String?
+
+  lastEventId           String?
+  lastSnapshotId        String?
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  project               NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+model EventLog {
+  id                  String   @id @default(cuid())
+  projectId           String
+  chapterNo           Int
+  sceneNo             Int?
+
+  eventType           String
+  title               String
+  detail              String
+
+  participants        String?
+  relatedCharacters   String?
+  relatedLocations    String?
+  relatedFactions     String?
+  relatedForeshadowing String?
+
+  cause               String?
+  consequence         String?
+  impactScope         String?
+  importance          Int      @default(3)
+
+  source              String   @default("chapter_accept")
+  sourceId            String?
+
+  createdAt           DateTime @default(now())
+
+  project             NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, chapterNo])
+  @@index([projectId, eventType])
+  @@index([projectId, importance])
+}
+
+model StateSnapshot {
+  id              String   @id @default(cuid())
+  projectId       String
+
+  snapshotType    String
+  chapterNo       Int
+  volumeNo        Int?
+
+  title           String
+  summary         String
+  stateData       String
+
+  includedEvents  String?
+  includedChapters String?
+
+  createdBy       String   @default("system")
+  createdAt       DateTime @default(now())
+
+  project         NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, chapterNo])
+  @@index([projectId, snapshotType])
+}
+
+model ChapterVersion {
+  id              String   @id @default(cuid())
+  projectId       String
+  chapterId       String
+  chapterNo       Int
+
+  versionNo       Int
+  versionType     String
+  title           String?
+  content         String
+
+  changeReason    String?
+  source          String   @default("system")
+  operationKey    String?  @unique
+  qualityRunId    String?
+
+  createdAt       DateTime @default(now())
+
+  project         NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  chapter         NovelChapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@unique([chapterId, versionNo])
+  @@index([projectId, chapterNo])
+  @@index([qualityRunId])
+}
+
+model LiveStateCache {
+  id          String   @id @default(cuid())
+  projectId   String   @unique
+
+  cacheData   String   @default("{}")
+  expiresAt   DateTime?
+  version     Int      @default(1)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project     NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+model LLMSettings {
+  id        String   @id @default("default")
+  provider  String   @default("mock")
+  model     String   @default("mock-model")
+  apiKey    String   @default("")
+  baseUrl   String   @default("https://api.openai.com/v1")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model QualityRun {
+  id                String   @id @default(cuid())
+  projectId         String
+  chapterNo         Int
+  mode              String   @default("chapter")
+  status            String   @default("QUEUED")
+  currentStep       String?
+  activeKey         String?  @unique
+  callBudget        Int      @default(10)
+  callCount         Int      @default(0)
+  revisionRound     Int      @default(0)
+  cancelRequested   Boolean  @default(false)
+  inputSnapshot     String?
+  gateResult        String?
+  draftVersionId    String?
+  revisedVersionId  String?
+  acceptedVersionId String?
+  errorMessage      String?
+  heartbeatAt       DateTime?
+  startedAt         DateTime?
+  completedAt       DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  project           NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  steps             QualityStep[]
+  issues            QualityIssue[]
+  decisions         QualityDecision[]
+
+  @@index([projectId, chapterNo])
+  @@index([status])
+}
+
+model QualityStep {
+  id                String   @id @default(cuid())
+  runId             String
+  projectId         String
+  chapterNo         Int
+  stepType          String
+  round             Int      @default(1)
+  role              String
+  status            String   @default("PENDING")
+  idempotencyKey    String   @unique
+  modelName         String?
+  provider          String?
+  prompt            String?
+  inputJson         String?
+  outputJson        String?
+  rawResponse       String?
+  attemptCount      Int      @default(0)
+  inputTokens       Int?
+  outputTokens      Int?
+  estimatedCost     Float?
+  durationMs        Int?
+  errorCategory     String?
+  errorMessage      String?
+  startedAt         DateTime?
+  completedAt       DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  run               QualityRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  project           NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([runId, stepType])
+  @@index([projectId, chapterNo])
+  @@index([status])
+}
+
+model QualityIssue {
+  id                String   @id @default(cuid())
+  runId             String
+  projectId         String
+  chapterNo         Int
+  dimension         String
+  severity          String
+  code              String
+  message           String
+  evidence          String
+  canonFactId       String?
+  canonSource        String?
+  suggestedFix      String?
+  status            String   @default("OPEN")
+  fixedByStepId     String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  run               QualityRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  project           NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([runId, dimension])
+  @@index([projectId, chapterNo])
+  @@index([severity, status])
+}
+
+model StoryCanonFact {
+  id                String   @id @default(cuid())
+  projectId         String
+  category          String
+  subject           String
+  predicate         String
+  value             String
+  sourceType        String
+  sourceId          String
+  evidence          String?
+  confidence        Float    @default(1)
+  validFromChapter  Int      @default(0)
+  validToChapter    Int?
+  status            String   @default("ACTIVE")
+  supersededById    String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  project           NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, category])
+  @@index([projectId, subject, predicate])
+  @@index([projectId, status])
+}
+
+model QualityDecision {
+  id             String   @id @default(cuid())
+  runId          String
+  projectId      String
+  chapterNo      Int
+  action         String
+  versionId      String?
+  overrideReason String?
+  createdAt      DateTime @default(now())
+
+  run            QualityRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  project        NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([runId])
+  @@index([projectId, chapterNo])
+}
+
+model LLMRoleConfig {
+  id                    String   @id @default(cuid())
+  role                  String   @unique
+  provider              String?
+  model                 String?
+  temperature           Float?
+  maxTokens             Int?
+  inputPricePerMillion  Float?
+  outputPricePerMillion Float?
+  isActive              Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
+
+model KnowledgeEntry {
+  id        String   @id @default(cuid())
+  projectId String?
+  scope     String   @default("system")
+  category  String
+  title     String
+  content   String
+  tags      String?
+  priority  Int      @default(3)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project   NovelProject? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([scope, category])
+  @@index([isActive])
+}
+
+model GenreRule {
+  id        String   @id @default(cuid())
+  genre     String
+  ruleType  String
+  title     String
+  content   String
+  examples  String?
+  priority  Int      @default(3)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([genre])
+  @@index([ruleType])
+  @@index([isActive])
+}
+
+model WritingTemplate {
+  id           String   @id @default(cuid())
+  name         String
+  templateType String
+  genre        String?
+  description  String
+  structure    String
+  triggerTags  String?
+  avoidWhen    String?
+  examples     String?
+  priority     Int      @default(3)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([templateType])
+  @@index([genre])
+  @@index([isActive])
+}
+
+model StyleCorpus {
+  id          String   @id @default(cuid())
+  projectId   String?
+  styleName   String
+  genre       String?
+  contentType String
+  sampleText  String
+  styleNotes  String?
+  tags        String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project     NovelProject? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([styleName])
+  @@index([genre])
+  @@index([isActive])
+}
+
+model ExperienceRule {
+  id           String   @id @default(cuid())
+  ruleName     String
+  ruleCategory String
+  applyStage   String
+  genre        String?
+  content      String
+  checkPrompt  String?
+  weight       Int      @default(3)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([ruleCategory])
+  @@index([applyStage])
+  @@index([genre])
+  @@index([isActive])
+}
+
+model ExperienceEvaluation {
+  id              String   @id @default(cuid())
+  projectId       String
+  chapterId       String
+  chapterNo       Int
+  overallScore    Int
+  coolPointScore  Int?
+  conflictScore   Int?
+  rhythmScore     Int?
+  hookScore       Int?
+  characterScore  Int?
+  commercialScore Int?
+  problems        String?
+  suggestions     String?
+  matchedRules    String?
+  usedTemplates   String?
+  rawResponse     String?
+  createdAt       DateTime @default(now())
+
+  project         NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  chapter         NovelChapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, chapterNo])
+  @@index([overallScore])
+}
+
+model TensionCurvePoint {
+  id             String   @id @default(cuid())
+  projectId      String
+  chapterId      String?
+  chapterNo      Int
+  conflictLevel  Int      @default(0)
+  coolPointLevel Int      @default(0)
+  crisisLevel    Int      @default(0)
+  emotionLevel   Int      @default(0)
+  infoDensity    Int      @default(0)
+  hookLevel      Int      @default(0)
+  overallTension Int      @default(0)
+  analysis       String?
+  suggestions    String?
+  createdAt      DateTime @default(now())
+
+  project        NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  chapter        NovelChapter? @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+
+  @@unique([projectId, chapterNo])
+  @@index([projectId, chapterNo])
+}
+
+model RetrievalLog {
+  id            String   @id @default(cuid())
+  projectId     String
+  stage         String
+  query         String
+  resultSummary String?
+  resultIds     String?
+  createdAt     DateTime @default(now())
+
+  project       NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, stage])
+}
+
+model TemplateUsageLog {
+  id         String   @id @default(cuid())
+  projectId  String
+  chapterNo  Int?
+  templateId String
+  stage      String
+  effectNote String?
+  createdAt  DateTime @default(now())
+
+  project    NovelProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, chapterNo])
+  @@index([templateId])
 }

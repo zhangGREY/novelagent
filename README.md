@@ -151,3 +151,83 @@ prisma/                — 数据库 Schema 和数据
 | POST | /api/projects/:id/chapters/:chapterNo/accept | 接受优化版 |
 | GET | /api/projects/:id/logs | AI 日志 |
 | GET | /api/health | 健康检查 |
+
+## V2.0 长篇状态与记忆引擎
+
+V2.0 在 V1.5 连续章节生成的基础上，补齐长篇创作所需的时间态、事件日志、状态快照、版本管理和上下文构建能力。
+
+| 模块 | 说明 |
+|------|------|
+| TemporalState | 聚合当前章节、故事摘要、活跃冲突、活跃伏笔、角色状态和世界状态 |
+| EventLog | 将章节事件升级为可检索的长期事件日志，支持类型、重要性和角色筛选 |
+| StateSnapshot | 每 5 章自动生成状态快照，也支持手动创建和查看详情 |
+| ChapterVersion | 保存章节生成、润色、接受和恢复版本，支持历史版本恢复 |
+| LiveStateCache | 为 ContextBuilder 提供快速读取的即时状态缓存 |
+| MemoryPipeline | 章节接受后串联摘要、事件、人物状态、伏笔、时间态、缓存和快照 |
+| ContextBuilder 2.0 | 章节生成前注入时间态、快照、事件、摘要、人物状态和伏笔，并保留 V1.5 fallback |
+| 项目详情页 | 查看时间态、事件时间线、伏笔池、快照和 AI 日志 |
+| 章节页 | 查看版本历史、恢复历史版本，并展示记忆流水线结果 |
+
+### V2.0 API
+
+```
+GET  /api/projects/:id/temporal-state
+POST /api/projects/:id/temporal-state/rebuild
+GET  /api/projects/:id/event-logs
+GET  /api/projects/:id/event-logs/:eventId
+GET  /api/projects/:id/snapshots
+POST /api/projects/:id/snapshots
+GET  /api/projects/:id/snapshots/:snapshotId
+GET  /api/projects/:id/chapters/:chapterNo/versions
+POST /api/projects/:id/chapters/:chapterNo/versions/:versionId/restore
+GET  /api/projects/:id/live-state-cache
+POST /api/projects/:id/live-state-cache/refresh
+```
+
+### V2.0 迁移
+
+旧项目可执行迁移脚本补齐 V2.0 数据：
+
+```bash
+npx tsx apps/api/scripts/migrate-v15-to-v20.ts
+```
+
+脚本会为已有项目初始化 TemporalState、同步 EventLog、生成 ChapterVersion、按 5 章间隔生成 StateSnapshot，并创建 LiveStateCache。
+
+## V3.0 场景级生成
+
+V3.0 在 V2.5 知识和长篇记忆能力之上，增加场景级反应式生成。用户可以继续使用普通整章生成，也可以在章节详情页选择场景级生成：系统会先规划 3-7 个场景，再逐场景生成、校验、必要时局部修复，提取场景状态补丁并合成为完整章节。
+
+### V3.0 API
+
+```http
+POST /api/projects/:id/chapters/generate
+```
+
+请求体传入 `{"chapterNo": 1, "mode": "scene"}` 时使用场景模式；不传 `mode` 或传 `chapter` 时保持普通整章模式。
+
+```http
+POST /api/projects/:id/chapters/:chapterNo/scenes/plan
+GET  /api/projects/:id/chapters/:chapterNo/scenes/plans
+POST /api/projects/:id/chapters/:chapterNo/scenes/:sceneNo/generate
+POST /api/projects/:id/chapters/:chapterNo/scenes/:sceneNo/validate
+POST /api/projects/:id/chapters/:chapterNo/scenes/:sceneNo/repair
+POST /api/projects/:id/chapters/:chapterNo/scenes/generate-loop
+GET  /api/projects/:id/chapters/:chapterNo/scenes/loop-runs
+POST /api/projects/:id/chapters/:chapterNo/scenes/compose
+GET  /api/projects/:id/chapters/:chapterNo/scenes/composition
+```
+
+场景合成完成后章节状态为 `CHAPTER_GENERATED`。后续仍按人工确认流程执行自检、润色和接受；接受后才会写入摘要、事件、人物状态、伏笔、时间态、实时缓存、快照、经验评分和张力曲线。
+
+## 开发环境注意事项
+
+不要在 `next dev` 正在服务时直接运行 `next build` 后继续使用同一个 dev server。Next.js 会复用 `.next` 目录，构建过程可能让开发服务短暂引用到缺失的 chunk，表现为页面 500。遇到这种情况时：
+
+```bash
+# 停止 Web dev server 后执行
+Remove-Item -Recurse -Force apps/web/.next
+pnpm --filter @novel-agent/web exec next dev -p 3003
+```
+
+完整完成度请参考 `doc/V1.0-V3.0验收矩阵.md`。

@@ -1,7 +1,10 @@
 import { projectRepository } from '../repositories/ProjectRepository'
-import { CreateProjectInput, UpdateProjectInput, ProjectDto } from '@novel-agent/shared'
+import { CreateProjectInput, UpdateProjectInput, ProjectDto, WorkflowRecoveryDto } from '@novel-agent/shared'
 import { AppError, ErrorCode } from '../utils/errors'
 import { logger } from '../utils/logger'
+import { temporalStateService } from './TemporalStateService'
+import { liveStateCacheService } from './LiveStateCacheService'
+import { workflowRecoveryService } from './WorkflowRecoveryService'
 
 function toDto(project: any): ProjectDto {
   return {
@@ -16,6 +19,7 @@ function toDto(project: any): ProjectDto {
     selectedConceptId: project.selectedConceptId ?? undefined,
     lastGeneratedChapterNo: project.lastGeneratedChapterNo ?? undefined,
     lastAcceptedChapterNo: project.lastAcceptedChapterNo ?? undefined,
+    workflowMode: project.workflowMode,
     createdAt: project.createdAt instanceof Date ? project.createdAt.toISOString() : project.createdAt,
     updatedAt: project.updatedAt instanceof Date ? project.updatedAt.toISOString() : project.updatedAt,
   }
@@ -25,6 +29,8 @@ export class ProjectService {
   async createProject(input: CreateProjectInput): Promise<ProjectDto> {
     logger.info('Creating project', { genre: input.genre, style: input.style })
     const project = await projectRepository.create(input)
+    await temporalStateService.initProjectState(project.id)
+    await liveStateCacheService.init(project.id)
     return toDto(project)
   }
 
@@ -48,6 +54,17 @@ export class ProjectService {
   async updateProjectStatus(id: string, status: string, currentStage?: string): Promise<ProjectDto> {
     const project = await projectRepository.updateStatus(id, status, currentStage)
     return toDto(project)
+  }
+
+  async recoverWorkflowState(id: string): Promise<WorkflowRecoveryDto> {
+    const result = await workflowRecoveryService.recoverProject(id)
+    return {
+      project: toDto(result.project),
+      inferredStatus: result.inferredStatus,
+      reason: result.reason,
+      recoverable: result.recoverable,
+      chapterNo: result.chapterNo,
+    }
   }
 }
 

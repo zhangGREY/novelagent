@@ -1,16 +1,20 @@
-import { prisma } from '../lib/prisma'
+import { prisma, PrismaTransaction } from '../lib/prisma'
 
 export class SettingRepository {
-  async create(data: any) {
-    return prisma.worldSetting.create({ data })
+  async create(data: any, tx?: PrismaTransaction) {
+    return (tx ?? prisma).worldSetting.create({ data })
   }
 
-  async findByProjectId(projectId: string) {
-    return prisma.worldSetting.findUnique({ where: { projectId } })
+  async findByProjectId(projectId: string, tx?: PrismaTransaction) {
+    return (tx ?? prisma).worldSetting.findUnique({ where: { projectId } })
   }
 
-  async updateByProjectId(projectId: string, data: any) {
-    return prisma.worldSetting.update({ where: { projectId }, data })
+  async updateByProjectId(projectId: string, data: any, tx?: PrismaTransaction) {
+    return (tx ?? prisma).worldSetting.update({ where: { projectId }, data })
+  }
+
+  async deleteByProjectId(projectId: string, tx?: PrismaTransaction) {
+    return (tx ?? prisma).worldSetting.deleteMany({ where: { projectId } })
   }
 }
 

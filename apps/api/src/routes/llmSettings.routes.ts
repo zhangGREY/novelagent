@@ -1,32 +1,44 @@
 import { FastifyInstance } from 'fastify'
 import { llmConfigStore } from '../services/LLMConfigStore'
+import type { LLMSettingsTestInput, UpdateLLMSettingsInput } from '@novel-agent/shared'
+import type { QualityModelRole } from '@novel-agent/shared'
+import { llmRoleConfigService } from '../services/quality/LLMRoleConfigService'
 
 export async function llmSettingsRoutes(server: FastifyInstance) {
   server.get('/llm-settings', async () => {
-    const config = llmConfigStore.getConfig()
-    // Mask API key for security: show only last 4 chars
-    const maskedApiKey = config.apiKey.length > 8
-      ? '****' + config.apiKey.slice(-4)
-      : '****'
-    return { success: true, data: { ...config, apiKey: maskedApiKey } }
+    const config = await llmConfigStore.getSettings()
+    return { success: true, data: config }
   })
 
   server.put('/llm-settings', async (request) => {
-    const body = request.body as { provider?: string; model?: string; apiKey?: string; baseUrl?: string }
-    // If apiKey is the masked value (starts with ****), don't update it
-    const update = { ...body }
-    if (update.apiKey && update.apiKey.startsWith('****')) {
-      delete update.apiKey
-    }
-    const config = llmConfigStore.setConfig(update)
-    const maskedApiKey = config.apiKey.length > 8
-      ? '****' + config.apiKey.slice(-4)
-      : '****'
-    return { success: true, data: { ...config, apiKey: maskedApiKey } }
+    const body = request.body as UpdateLLMSettingsInput
+    const config = await llmConfigStore.setConfig(body)
+    return { success: true, data: config }
   })
 
-  server.post('/llm-settings/test', async () => {
-    const result = await llmConfigStore.testConfig()
+  server.post('/llm-settings/test', async (request) => {
+    const body = request.body as LLMSettingsTestInput | undefined
+    const result = await llmConfigStore.testConfig(body)
     return { success: true, data: result }
+  })
+
+  server.get('/llm-settings/roles', async () => {
+    return { success: true, data: await llmRoleConfigService.list() }
+  })
+
+  server.put('/llm-settings/roles', async (request) => {
+    const body = request.body as {
+      roles: Array<{
+        role: QualityModelRole
+        provider?: string | null
+        model?: string | null
+        temperature?: number | null
+        maxTokens?: number | null
+        inputPricePerMillion?: number | null
+        outputPricePerMillion?: number | null
+        isActive?: boolean
+      }>
+    }
+    return { success: true, data: await llmRoleConfigService.update(body.roles || []) }
   })
 }

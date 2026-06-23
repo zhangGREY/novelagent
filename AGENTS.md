@@ -1,168 +1,136 @@
-# Novel Agent V2 — Agent Guide
+# AGENTS.md — NovelAgent
 
-## Project Overview
+## What This Is
 
-AI-driven novel creation system. User inputs genre, style, and length; the system auto-generates concepts, world settings, characters, outlines, chapters, self-reviews, and polished versions.
+AI-driven Chinese novel creation system. Monorepo: pnpm workspace with `apps/api` (Fastify), `apps/web` (Next.js 14 App Router), `packages/shared` (TypeScript types/DTOs). All prompts and generated content are in Chinese.
 
-Monorepo: pnpm workspace with two apps (`api`, `web`) and one shared package (`@novel-agent/shared`).
-
-## Tech Stack
-
-- **API**: Fastify + TypeScript + Prisma (SQLite) + tsx
-- **Web**: Next.js 14 (App Router) + React 18 + Tailwind CSS + TypeScript
-- **Shared**: Pure TypeScript types/DTOs
-- **Package Manager**: pnpm
-- **Database**: SQLite via Prisma (`prisma/schema.prisma` at root)
-
-## Workspace Structure
-
-```
-├── apps/api          # Fastify backend (@novel-agent/api)
-├── apps/web          # Next.js frontend (@novel-agent/web)
-├── packages/shared   # Shared types and DTOs (@novel-agent/shared)
-├── prisma/           # Prisma schema (single source, referenced by api)
-└── doc/1.0/          # Design docs (Chinese)
-```
-
-## Essential Commands
-
-Run from repo root:
+## Commands
 
 ```bash
-# Install dependencies
-pnpm install
-
-# Dev servers
-pnpm dev:api          # API on http://localhost:3001
-pnpm dev:web          # Next.js on http://localhost:3000
+pnpm install                          # install all workspace deps
+pnpm dev:api                          # API on :3001 (tsx watch)
+pnpm dev:web                          # Next.js on :3000
+pnpm build:api                        # tsc in apps/api
+pnpm build:web                        # next build in apps/web
 
 # Database
-pnpm db:migrate       # prisma migrate dev
-pnpm db:seed          # tsx prisma/seed.ts
-pnpm db:studio        # Prisma Studio
+cd apps/api && npx prisma db push     # init/reset SQLite schema
+cd apps/api && npx prisma generate    # regenerate Prisma client
+pnpm db:studio                        # Prisma Studio GUI
 
-# Build
-pnpm build:api        # tsc in apps/api
-pnpm build:web        # next build in apps/web
+# Version migrations (run after db push if upgrading)
+pnpm db:v25                           # apply V2.5 knowledge migration
+pnpm db:v30                           # apply V3.0 scene migration
+pnpm seed:v25                         # seed V2.5 knowledge data
+
+# Desktop build
+pnpm build:desktop                    # bundles API+web for Electron/desktop
+
+# Tests
+pnpm test                             # vitest run (single fork, 5-min timeout)
+pnpm --filter @novel-agent/api vitest run test/workflow.test.ts   # single file
+pnpm --filter @novel-agent/api vitest watch                        # watch mode
 ```
 
-## Environment Setup
+## Critical Gotchas
 
-Copy `.env.example` to `.env` at repo root. Key variables:
+- **Prisma schema lives at repo root** (`prisma/schema.prisma`), not inside `apps/api/`. The API references it via `"prisma": {"schema": "../../prisma/schema.prisma"}` in its package.json. Do not move it without updating that path.
+- **`apps/api/src/types/` is empty.** All shared types come from `@novel-agent/shared`. Never duplicate types between frontend and backend — always import from the shared package.
+- **Shared package must be built** (`pnpm --filter @novel-agent/shared build`) before other packages can resolve its `.d.ts` declarations. Workspace linking handles runtime, but TypeScript may not find types until the shared package is compiled.
+- **Prompt template system uses `{{variable}}` placeholders.** Only `promptService.render(stage, variables)` is valid — there is no `getPrompt()` or `fillTemplate()`. `registerAllPrompts()` is called in `main.ts` at startup; LLM calls will fail if it hasn't run.
+- **No `COMPLETED` status exists.** Projects loop between `READY_FOR_NEXT_CHAPTER` and chapter generation indefinitely.
+- **Intermediate generating states** (e.g., `CONCEPT_GENERATING`, `CHAPTER_GENERATING`, `CHAPTER_POST_PROCESSING`) are set transiently during async operations and are **not** in the `STATE_TRANSITIONS` map in the shared package.
+- **Don't run `next build` while `next dev` is active.** It corrupts the `.next` cache and causes 500s. If it happens: stop the dev server, delete `apps/web/.next`, restart.
+- **Default `LLM_PROVIDER=mock`** returns hardcoded structured responses. Switch to `openai` in `.env` for real LLM calls.
+- **DATABASE_URL in vitest** is auto-set to `../../prisma/dev.db` by `apps/api/vitest.config.ts`. Don't override it manually.
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `DATABASE_URL` | `file:./dev.db` | SQLite database path |
-| `LLM_PROVIDER` | `mock` | `mock` or `openai` |
-| `LLM_MODEL` | `mock-model` | Model name for OpenAI |
-| `OPENAI_API_KEY` | `""` | Required if provider=openai |
-| `OPENAI_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible base URL |
-| `LOG_LEVEL` | `debug` | `debug`/`info`/`warn`/`error` |
+## Architecture
 
-## Architecture Notes
+### Backend (apps/api/src/) — Four Layers
 
-### API Layer (`apps/api/src/`)
+| Layer | Dir | Role |
+|-------|-----|------|
+| Routes | `routes/` (18 modules) | Fastify handlers, delegates to services |
+| Services | `services/` | Business logic, orchestrators, generators, memory pipeline |
+| Repositories | `repositories/` | Prisma data access, one per model |
+| Prompts | `prompts/` | Chinese `{{variable}}` templates, side-effect registered at startup |
 
-- **Entry**: `main.ts` — Fastify server, registers all routes under `/api`
-- **Routes**: Each domain has its own route file (`project.routes.ts`, `concept.routes.ts`, etc.)
-- **Services**: Business logic + LLM orchestration (`ProjectService`, `ConceptGenerator`, etc.)
-- **Repositories**: Prisma data access layer
-- **Prompts**: Template registration in `prompts/index.ts` (side-effect imports)
-- **LLM Client**: `services/LLMClient.ts` — supports `mock` (hardcoded responses) and `openai` providers
-- **NovelOrchestrator**: `services/NovelOrchestrator.ts` — unified workflow orchestration with state guard validation
-- **ProjectStateGuard**: `services/ProjectStateGuard.ts` — validates state transitions, throws `INVALID_PROJECT_STATE` (409) if violated
-- **ContextBuilder**: `services/ContextBuilder.ts` — assembles AI input context per stage, including V1.5 continuation context
+Key services:
 
-### Project State Machine
+- `NovelOrchestrator.ts` — main workflow coordinator + continuation chapter logic (continuation is inline here, not a separate generator file)
+- `ProjectStateGuard.ts` — enforces valid status transitions via `assertProjectInStatus()`. Transition map lives in `packages/shared`.
+- `ContextBuilder.ts` — assembles chapter context with fallback chain: V2.5 → V2 → V1.5
+- `MemoryPipelineService.ts` — post-accept pipeline: summary → events → character states → foreshadowing → temporal state → cache → snapshot
+- `LLMClient.ts` — unified interface: `mock` (hardcoded) or `openai` (real API)
+- `scene/V30SceneServices.ts` — V3.0 reactive scene-by-scene generation
 
-Defined in `packages/shared/src/types/status.ts`:
+### State Machine (source of truth: `packages/shared/src/types/status.ts`)
 
 ```
 INIT → CONCEPT_GENERATING → CONCEPT_GENERATED → CONCEPT_SELECTED
-  → SETTING_GENERATING → SETTING_GENERATED
-  → CHARACTER_GENERATING → CHARACTER_GENERATED
+  → SETTING_GENERATING → SETTING_GENERATED → CHARACTER_GENERATING → CHARACTER_GENERATED
   → OUTLINE_GENERATING → OUTLINE_GENERATED
-  → CHAPTER_GENERATING → CHAPTER_GENERATED
-  → CHAPTER_REVIEWING → CHAPTER_REVIEWED
-  → CHAPTER_POLISHING → CHAPTER_POLISHED → CHAPTER_POST_PROCESSING → READY_FOR_NEXT_CHAPTER
+  → (READY_FOR_NEXT_CHAPTER ↔ CHAPTER_GENERATING → CHAPTER_GENERATED
+    → CHAPTER_REVIEWING → CHAPTER_REVIEWED → CHAPTER_POLISHING → CHAPTER_POLISHED
+    → CHAPTER_POST_PROCESSING → READY_FOR_NEXT_CHAPTER)
+  ↔ FAILED (recoverable via WorkflowRecoveryService)
 ```
 
-Also: `FAILED` terminal state.
+Post-processing failure: `CHAPTER_POST_PROCESSING_FAILED` — retry via `retryPostProcess` action.
 
-**V1.5 additions**: `CHAPTER_POST_PROCESSING`, `BATCH_GENERATING`.
+### Frontend (apps/web/)
 
-State guard rules (enforced by `ProjectStateGuard`):
+Next.js 14 App Router. Large single-file pages: `diagnostics/page.tsx` (~50KB) and `chapters/[chapterNo]/page.tsx` (~45KB). API client in `lib/api.ts` talks to `NEXT_PUBLIC_API_URL`.
 
-| Action | Allowed From |
-|---|---|
-| generateConcepts | INIT, FAILED |
-| selectConcept | CONCEPT_GENERATED |
-| generateSetting | CONCEPT_SELECTED |
-| generateCharacters | SETTING_GENERATED |
-| generateOutline | CHARACTER_GENERATED |
-| generateChapter | OUTLINE_GENERATED, READY_FOR_NEXT_CHAPTER |
-| reviewChapter | CHAPTER_GENERATED |
-| polishChapter | CHAPTER_REVIEWED |
-| acceptChapter | CHAPTER_POLISHED |
-| generateNextChapter | READY_FOR_NEXT_CHAPTER |
-| batchGenerateChapters | READY_FOR_NEXT_CHAPTER |
+### Desktop Mode
 
-### Database
+Set `NOVEL_AGENT_DESKTOP=1` to activate. API serves static web files from a `web/` directory with SPA fallback. `scripts/build-desktop.ts` handles bundling.
 
-- Single Prisma schema at `prisma/schema.prisma`
-- SQLite provider
-- Key models: `NovelProject`, `NovelConcept`, `WorldSetting`, `CharacterCard`, `NovelOutline`, `NovelChapter`, `ChapterReview`, `ProjectConstraint`, `AiGenerationLog`
-- **V1.5 additions**: `ChapterSummary`, `StoryEvent`, `CharacterState`, `ForeshadowingItem`
-- `NovelProject` has `lastGeneratedChapterNo` and `lastAcceptedChapterNo` fields
-- API package references it via `"prisma.schema": "../../prisma/schema.prisma"`
+## Database
 
-### Web Frontend (`apps/web/`)
+SQLite via Prisma. 28+ models across version layers:
+- **Planning**: `NovelProject`, `NovelConcept`, `WorldSetting`, `CharacterCard`, `NovelOutline`
+- **Chapter**: `NovelChapter`, `ChapterReview`
+- **Memory/V2.0**: `ChapterSummary`, `StoryEvent`, `CharacterState`, `ForeshadowingItem`, `TemporalState`, `EventLog`, `StateSnapshot`, `ChapterVersion`, `LiveStateCache`
+- **V2.5 Knowledge**: `KnowledgeEntry`, `GenreRule`, `WritingTemplate`, `StyleCorpus`, `ExperienceRule`, `ExperienceEvaluation`, `TensionCurvePoint`
+- **V3.0 Scene**: `ScenePlan`, `SceneDraft`, `SceneValidation`, `SceneRepair`, `SceneStatePatch`, `SceneLoopRun`, `ChapterComposition`
+- **Other**: `ProjectConstraint`, `AiGenerationLog`, `LLMSettings`, `RetrievalLog`
 
-- Next.js App Router with route groups
-- Key routes: `/` (create project), `/projects/[id]/concepts`, `/projects/[id]/outline`, `/projects/[id]/chapters/[chapterNo]`
-- API client: `lib/api.ts` — talks to `NEXT_PUBLIC_API_URL` (default `http://localhost:3001/api`)
+## API Response Format
 
-## Important Conventions
+All routes return `{ success: true, data: ... }` or `{ success: false, error: { code, message, details } }`. Web client (`lib/api.ts`) expects this shape. Errors use `AppError` + `ErrorCode` enum from `utils/errors.ts`. State guard violations return 409.
 
-### Mock Mode
+## Testing
 
-Default `LLM_PROVIDER=mock` returns hardcoded JSON responses for all generation stages (concept, setting, character, outline, chapter, review, polish). This is intentional for offline development. Switch to `openai` for real LLM calls.
+- Vitest with `singleFork: true`, `fileParallelism: false`, 5-min test timeout (LLM calls are slow). Do not change these — parallelism causes database conflicts.
+- One test file: `apps/api/test/workflow.test.ts`
+- Helper: `buildProjectToOutline()` for workflow setup in tests
+- Uses `TEST_PREFIX` for project naming, `afterAll()` cleanup
 
-### Prisma Schema Location
+## Environment
 
-The schema is at **repo root** `prisma/schema.prisma`, not inside `apps/api/`. The API package references it via `"../../prisma/schema.prisma"`. Do not move it without updating `apps/api/package.json` prisma config.
+Copy `.env.example` to `.env`. Key variables:
 
-### Shared Package
+| Variable | Default | Purpose |
+|---|---|---|
+| `DATABASE_URL` | `file:./dev.db` | SQLite path |
+| `LLM_PROVIDER` | `mock` | `mock` or `openai` |
+| `LLM_MODEL` | `mock-model` | Model name |
+| `OPENAI_API_KEY` | `""` | Required if provider=openai |
+| `OPENAI_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible base URL |
+| `APP_ENV` | `development` | |
+| `LOG_LEVEL` | `debug` | `debug`/`info`/`warn`/`error` |
+| `NOVEL_AGENT_DESKTOP` | — | Set to `1` for desktop mode |
 
-`@novel-agent/shared` exports types from `packages/shared/src/index.ts`. It must be built (`pnpm --filter @novel-agent/shared build`) before other packages can use its declarations in some contexts, though workspace linking handles most cases.
+## Troubleshooting
 
-### API Response Format
+- **Port conflict (3000/3001)**: `netstat -ano | findstr :3001` then `taskkill /PID <pid> /F`, or `PORT=3002 pnpm dev:api`
+- **Prisma client errors**: Delete `node_modules/.prisma` in both root and `apps/api`, then `pnpm install && cd apps/api && npx prisma generate`
+- **Next.js cache corruption**: Stop dev server, `Remove-Item -Recurse -Force apps/web/.next`, restart
+- **Debug logging**: `LOG_LEVEL=debug pnpm dev:api`. AI generation logs stored in `AiGenerationLog` table (view via `pnpm db:studio`)
 
-All API routes return `{ success: true, data: ... }` or `{ success: false, error: { code, message, details } }`. The web client (`lib/api.ts`) expects this shape.
+## Conventions
 
-### Error Handling
-
-Custom `AppError` class in `apps/api/src/utils/errors.ts` with `ErrorCode` enum. Fastify error handler converts these to structured responses.
-
-## Development Workflow
-
-1. `pnpm install`
-2. `cp .env.example .env`
-3. `pnpm db:migrate` (creates SQLite DB)
-4. `pnpm dev:api` (in one terminal)
-5. `pnpm dev:web` (in another terminal)
-
-## Testing / Verification
-
-There are no test suites configured yet. Verify by:
-
-- `curl http://localhost:3001/api/health` — should return health status
-- Create a project via web UI at `http://localhost:3000`
-- Check Prisma Studio (`pnpm db:studio`) to inspect data
-
-## Known Quirks
-
-- **No ESLint/Prettier config** — project relies on TypeScript strict mode (`strict: true` in base tsconfig)
-- **No CI/CD** — local development only
-- **tsx for dev**: API uses `tsx watch src/main.ts` for hot reload in development; production uses compiled `dist/main.js`
-- **Logger**: Custom simple logger in `apps/api/src/utils/logger.ts`, not Winston/Pino. Controlled by `LOG_LEVEL` env var.
+- No ESLint or Prettier config — TypeScript strict mode only
+- No CI/CD — local development only
+- Git: conventional commits (`feat:`, `fix:`, `refactor:`, etc.); branches: `feat/`, `fix/`, `v2.0/`, `v3.0/`, `codex/`

@@ -4,13 +4,11 @@ import { foreshadowingRepository } from '../repositories/ForeshadowingRepository
 import { aiLogRepository } from '../repositories/AiGenerationLogRepository'
 import { parseAndFixJson } from '../utils/jsonParser'
 import { logger } from '../utils/logger'
-import { prisma } from '../lib/prisma'
+import { chapterRepository } from '../repositories/ChapterRepository'
 
 export class ForeshadowingTracker {
   async track(projectId: string, chapterNo: number) {
-    const chapter = await prisma.novelChapter.findUnique({
-      where: { projectId_chapterNo: { projectId, chapterNo } },
-    })
+    const chapter = await chapterRepository.findByProjectAndNo(projectId, chapterNo)
     if (!chapter?.finalContent && !chapter?.polishedContent && !chapter?.content) {
       throw new Error('Chapter content not found for foreshadowing tracking')
     }
@@ -45,6 +43,7 @@ export class ForeshadowingTracker {
       content: item.content || '',
       purpose: item.purpose || null,
       relatedCharacters: JSON.stringify(item.relatedCharacters || []),
+      relatedEvents: JSON.stringify(item.relatedEvents || []),
       expectedResolveChapterNo: item.expectedResolveChapterNo || null,
       importance: item.importance || 3,
       status: 'OPEN',

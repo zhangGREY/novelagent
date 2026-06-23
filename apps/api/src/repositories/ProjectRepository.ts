@@ -1,13 +1,27 @@
-import { prisma } from '../lib/prisma'
+import { prisma, PrismaTransaction } from '../lib/prisma'
 import { CreateProjectInput, UpdateProjectInput } from '@novel-agent/shared'
 
+function serializePreferences(input: CreateProjectInput | UpdateProjectInput) {
+  if (input.preferences && typeof input.preferences === 'object') {
+    return { ...input, preferences: JSON.stringify(input.preferences) }
+  }
+  return input
+}
+
+function deserializePreferences(project: any) {
+  if (project && typeof project.preferences === 'string') {
+    try { project.preferences = JSON.parse(project.preferences) } catch { /* keep as-is */ }
+  }
+  return project
+}
+
 export class ProjectRepository {
-  async create(input: CreateProjectInput) {
-    return prisma.novelProject.create({ data: input })
+  async create(input: CreateProjectInput, tx?: PrismaTransaction) {
+    return (tx ?? prisma).novelProject.create({ data: serializePreferences(input) as any })
   }
 
-  async findById(id: string) {
-    return prisma.novelProject.findUnique({
+  async findById(id: string, tx?: PrismaTransaction) {
+    const project = await (tx ?? prisma).novelProject.findUnique({
       where: { id },
       include: {
         concepts: true,
@@ -20,24 +34,50 @@ export class ProjectRepository {
         reviews: true,
       },
     })
+    return deserializePreferences(project)
   }
 
-  async findMany() {
-    return prisma.novelProject.findMany({
+  async findForRecovery(id: string, tx?: PrismaTransaction) {
+    const project = await (tx ?? prisma).novelProject.findUnique({
+      where: { id },
+      include: {
+        chapters: { orderBy: { chapterNo: 'desc' }, take: 1 },
+        concepts: true,
+        worldSetting: true,
+        characters: true,
+        outlines: true,
+      },
+    })
+    return deserializePreferences(project)
+  }
+
+  async findMany(options?: { skip?: number; take?: number }, tx?: PrismaTransaction) {
+    const projects = await (tx ?? prisma).novelProject.findMany({
       orderBy: { createdAt: 'desc' },
       include: { concepts: true },
+      ...(options?.skip !== undefined ? { skip: options.skip } : {}),
+      ...(options?.take !== undefined ? { take: options.take } : {}),
     })
+    return projects.map(deserializePreferences)
   }
 
-  async update(id: string, input: UpdateProjectInput) {
-    return prisma.novelProject.update({ where: { id }, data: input })
+  async count(tx?: PrismaTransaction) {
+    return (tx ?? prisma).novelProject.count()
   }
 
-  async updateStatus(id: string, status: string, currentStage?: string) {
-    return prisma.novelProject.update({
+  async update(id: string, input: UpdateProjectInput, tx?: PrismaTransaction) {
+    return (tx ?? prisma).novelProject.update({ where: { id }, data: serializePreferences(input) as any })
+  }
+
+  async updateStatus(id: string, status: string, currentStage?: string, tx?: PrismaTransaction) {
+    return (tx ?? prisma).novelProject.update({
       where: { id },
       data: { status, ...(currentStage !== undefined ? { currentStage } : {}) },
     })
+  }
+
+  async findWithIncludes(id: string, include: Record<string, any>, tx?: PrismaTransaction) {
+    return (tx ?? prisma).novelProject.findUnique({ where: { id }, include })
   }
 }
 

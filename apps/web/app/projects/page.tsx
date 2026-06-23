@@ -1,142 +1,134 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { api } from "@/lib/api"
-
-const STATUS_LABELS: Record<string, string> = {
-  INIT: "初始",
-  CONCEPT_GENERATING: "生成创意中",
-  CONCEPT_GENERATED: "创意已生成",
-  CONCEPT_SELECTED: "创意已选择",
-  SETTING_GENERATING: "生成世界观中",
-  SETTING_GENERATED: "世界观已生成",
-  CHARACTER_GENERATING: "生成人物中",
-  CHARACTER_GENERATED: "人物已生成",
-  OUTLINE_GENERATING: "生成大纲中",
-  OUTLINE_GENERATED: "大纲已生成",
-  CHAPTER_GENERATING: "生成章节中",
-  CHAPTER_GENERATED: "章节已生成",
-  CHAPTER_REVIEWING: "自检中",
-  CHAPTER_REVIEWED: "自检完成",
-  CHAPTER_POLISHING: "润色中",
-  CHAPTER_POLISHED: "润色完成",
-  CHAPTER_POST_PROCESSING: "后处理中",
-  CHAPTER_POST_PROCESSED: "后处理完成",
-  CHAPTER_POST_PROCESSING_FAILED: "后处理失败",
-  BATCH_GENERATING: "批量生成中",
-  READY_FOR_NEXT_CHAPTER: "准备下一章",
-  FAILED: "失败",
-}
-
-interface Project {
-  id: string
-  title?: string
-  genre: string
-  style: string
-  lengthType: string
-  status: string
-  lastGeneratedChapterNo?: number
-  lastAcceptedChapterNo?: number
-  updatedAt: string
-}
+import { useProjects } from "@/lib/hooks"
+import { cleanText } from "@/lib/display"
+import { AppShell } from "@/components/layout/AppShell"
+import { StatusBadge } from "@/components/business/StatusBadge"
+import { Button, buttonVariants } from "@/components/ui/button"
+import { Card, CardContent } from "@/components/ui/card"
+import { PageLoading } from "@/components/business/LoadingOverlay"
+import { ErrorAlert } from "@/components/business/ErrorAlert"
+import { Plus, Settings, BookOpen, Calendar, Tag, Palette, FileText } from "lucide-react"
 
 export default function ProjectsPage() {
   const router = useRouter()
-  const [projects, setProjects] = useState<Project[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState("")
+  const { data: projects, isLoading, error, refetch } = useProjects()
 
-  useEffect(() => {
-    loadProjects()
-  }, [])
-
-  const loadProjects = async () => {
-    setLoading(true)
-    setError("")
-    try {
-      const data = await api.listProjects()
-      setProjects((data as any[]) || [])
-    } catch (e: any) {
-      setError(e.message || "加载失败")
-    }
-    setLoading(false)
-  }
-
-  const getNextPage = (project: Project): string => {
-    const s = project.status
-    if (s === "INIT" || s === "CONCEPT_GENERATED") return "/projects/" + project.id + "/concepts"
-    if (s === "CONCEPT_SELECTED" || s === "SETTING_GENERATED" || s === "CHARACTER_GENERATED" || s === "OUTLINE_GENERATED")
-      return "/projects/" + project.id + "/outline"
-    const chapterNo = project.lastAcceptedChapterNo || project.lastGeneratedChapterNo || 1
-    if (["CHAPTER_GENERATED", "CHAPTER_REVIEWED", "CHAPTER_POLISHED", "READY_FOR_NEXT_CHAPTER", "CHAPTER_POST_PROCESSING", "CHAPTER_POST_PROCESSED", "CHAPTER_POST_PROCESSING_FAILED", "BATCH_GENERATING"].includes(s))
-      return "/projects/" + project.id + "/chapters/" + chapterNo
-    return "/projects/" + project.id
-  }
-
-  if (loading) {
+  if (isLoading) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-500"></div>
-      </div>
+      <AppShell>
+        <PageLoading />
+      </AppShell>
     )
   }
 
   return (
-    <div className="max-w-5xl mx-auto p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-        <h1 className="text-2xl font-bold">我的项目</h1>
-        <a href="/settings" className="text-sm text-slate-400 hover:text-slate-200">设置</a>
-      </div>
-        <button onClick={() => router.push("/")} className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-sm font-medium transition">
-          新建项目
-        </button>
-      </div>
-
-      {error && (
-        <div className="bg-red-900/20 border border-red-700/30 rounded-lg p-4 flex items-center justify-between">
-          <p className="text-red-400 text-sm">{error}</p>
-          <button onClick={loadProjects} className="px-3 py-1 bg-red-600 hover:bg-red-500 rounded text-xs">重试</button>
+    <AppShell>
+      <div className="space-y-6">
+        {/* Header */}
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">我的项目</h1>
+            <p className="mt-1 text-sm text-muted-foreground">切换项目，或从最近章节继续创作</p>
+          </div>
+          <div className="flex gap-2">
+            <Link href="/settings" className={buttonVariants({ variant: "outline", size: "sm" })}>
+              <Settings className="mr-1.5 h-3.5 w-3.5" />
+              配置大模型
+            </Link>
+            <Button size="sm" onClick={() => router.push("/")}>
+              <Plus className="mr-1.5 h-3.5 w-3.5" />
+              新建项目
+            </Button>
+          </div>
         </div>
-      )}
 
-      {projects.length === 0 && !error ? (
-        <div className="text-center py-16">
-          <p className="text-slate-400 mb-4">还没有项目，点击创建第一个小说项目</p>
-          <button onClick={() => router.push("/")} className="px-6 py-3 bg-indigo-600 hover:bg-indigo-500 rounded-lg font-medium transition">
-            创建项目
-          </button>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {projects.map((project) => (
-            <div key={project.id} className="bg-slate-800/50 rounded-xl p-5 border border-slate-700 space-y-3">
-              <div className="flex items-start justify-between">
-                <h2 className="text-lg font-semibold truncate flex-1">{project.title || "未命名项目"}</h2>
-                <span className="ml-2 px-2 py-1 rounded text-xs bg-indigo-600/20 text-indigo-300 whitespace-nowrap">
-                  {STATUS_LABELS[project.status] || project.status}
-                </span>
+        {/* Error */}
+        {error && (
+          <ErrorAlert
+            message={error.message || "加载项目失败"}
+            onRetry={() => refetch()}
+          />
+        )}
+
+        {/* Empty state */}
+        {(!projects || projects.length === 0) && !error && (
+          <Card className="border-dashed">
+            <CardContent className="flex flex-col items-center justify-center py-16">
+              <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10">
+                <BookOpen className="h-8 w-8 text-primary" />
               </div>
-              <div className="grid grid-cols-2 gap-2 text-sm text-slate-400">
-                <div><span className="text-slate-500">题材：</span>{project.genre}</div>
-                <div><span className="text-slate-500">风格：</span>{project.style}</div>
-                <div><span className="text-slate-500">篇幅：</span>{project.lengthType}</div>
-                <div><span className="text-slate-500">更新：</span>{new Date(project.updatedAt).toLocaleDateString()}</div>
-              </div>
-              <button
-                onClick={() => router.push(getNextPage(project))}
-                className="w-full py-2 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-sm font-medium transition"
+              <p className="mb-1 text-lg font-medium">还没有项目</p>
+              <p className="mb-6 text-sm text-muted-foreground">创建一个项目后，就可以从创意一步步生成小说</p>
+              <Button onClick={() => router.push("/")}>
+                <Plus className="mr-1.5 h-4 w-4" />
+                创建项目
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Project grid */}
+        {projects && projects.length > 0 && (
+          <section className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {projects.map((project) => (
+              <Card
+                key={project.id}
+                className="group cursor-pointer transition-all duration-200 hover:border-primary/40 hover:shadow-lg hover:shadow-primary/5"
+                onClick={() => router.push("/projects/" + project.id)}
               >
-                {project.status === "READY_FOR_NEXT_CHAPTER" ? "继续创作下一章" : "继续创作"}
-              </button>
-              {project.lastAcceptedChapterNo && project.lastAcceptedChapterNo > 0 && (
-                <div className="text-xs text-slate-500 text-center mt-1">已写至第 {project.lastAcceptedChapterNo} 章</div>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
+                <CardContent className="p-5">
+                  <div className="mb-3 flex items-start justify-between gap-2">
+                    <h2 className="text-base font-semibold leading-tight group-hover:text-primary transition-colors">
+                      {cleanText(project.title, "未命名项目")}
+                    </h2>
+                    <StatusBadge status={project.status} showIcon={false} className="shrink-0" />
+                  </div>
+
+                  <div className="mb-4 grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
+                    <div className="flex items-center gap-1.5 text-muted-foreground">
+                      <Tag className="h-3 w-3 shrink-0" />
+                      <span className="truncate">{cleanText(project.genre) || "—"}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-muted-foreground">
+                      <Palette className="h-3 w-3 shrink-0" />
+                      <span className="truncate">{cleanText(project.style) || "—"}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-muted-foreground">
+                      <FileText className="h-3 w-3 shrink-0" />
+                      <span className="truncate">{cleanText(project.lengthType) || "—"}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-muted-foreground">
+                      <Calendar className="h-3 w-3 shrink-0" />
+                      <span>{new Date(project.updatedAt).toLocaleDateString()}</span>
+                    </div>
+                  </div>
+
+                  <Button
+                    variant={project.status === "READY_FOR_NEXT_CHAPTER" ? "default" : "secondary"}
+                    size="sm"
+                    className="w-full"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      router.push("/projects/" + project.id)
+                    }}
+                  >
+                    {project.status === "READY_FOR_NEXT_CHAPTER" ? "继续创作下一章" : "继续创作"}
+                  </Button>
+
+                  {!!project.lastAcceptedChapterNo && project.lastAcceptedChapterNo > 0 && (
+                    <p className="mt-2 text-center text-xs text-muted-foreground">
+                      已写至第 {project.lastAcceptedChapterNo} 章
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+            ))}
+          </section>
+        )}
+      </div>
+    </AppShell>
   )
 }

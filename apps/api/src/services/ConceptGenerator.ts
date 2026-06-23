@@ -12,6 +12,7 @@ export class ConceptGenerator {
   async generate(projectId: string) {
     await projectRepository.updateStatus(projectId, 'CONCEPT_GENERATING', 'CONCEPT_GENERATING')
     try {
+      await conceptRepository.deactivateByProjectId(projectId)
       const ctx = await contextBuilder.buildConceptContext(projectId)
       const prompt = promptService.render('concept', {
         genre: ctx.project.genre,
@@ -19,6 +20,9 @@ export class ConceptGenerator {
         lengthType: ctx.project.lengthType,
         userSeedPrompt: ctx.project.userSeedPrompt || '无',
         constraints: ctx.constraints.map((c: any) => c.content).join('；') || '无',
+        personalPreferences: ctx.personalPreferences,
+        genreGuidance: ctx.genreGuidance,
+        rhythmGuidance: ctx.rhythmGuidance,
       })
       const result = await llmClient.generate({ stage: 'concept', prompt })
       const parsed = parseAndFixJson(result.rawText)
@@ -42,6 +46,10 @@ export class ConceptGenerator {
         mainConflict: c.mainConflict || null,
         rhythm: c.rhythm || null,
         recommendedReason: c.recommendedReason || null,
+        targetAudience: c.targetAudience || null,
+        differentiation: c.differentiation || null,
+        riskFlags: c.riskFlags ? JSON.stringify(c.riskFlags) : null,
+        rawResponse: JSON.stringify(c),
       }))
       const saved = await conceptRepository.createMany(projectId, concepts)
       await aiLogRepository.create({ projectId, stage: 'concept', prompt, rawResponse: result.rawText, parsedResult: JSON.stringify(concepts), success: true, modelName: result.modelName, provider: result.provider, durationMs: result.durationMs })
