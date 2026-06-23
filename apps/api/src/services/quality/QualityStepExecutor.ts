@@ -242,7 +242,10 @@ export class QualityStepExecutor {
         heartbeatAt: startedAt,
       },
     })
+    let operationResult: T | undefined
+    let operationSucceeded = false
     try {
+      // If a prior successful log exists for this step (retry scenario), skip the operation
       const priorLog = existing ? await prisma.aiGenerationLog.findFirst({
         where: {
           projectId: run.projectId,
@@ -252,7 +255,11 @@ export class QualityStepExecutor {
         },
         orderBy: { createdAt: 'desc' },
       }) : null
-      const data = priorLog ? undefined : await input.operation()
+      if (!priorLog) {
+        operationResult = await input.operation()
+        operationSucceeded = true
+      }
+      // Find the log created by the operation (or reuse the prior log)
       const log = priorLog || await prisma.aiGenerationLog.findFirst({
         where: {
           projectId: run.projectId,
@@ -261,14 +268,23 @@ export class QualityStepExecutor {
         },
         orderBy: { createdAt: 'desc' },
       })
-      if (!log?.success) {
+      // If operation executed and returned data, trust it even if the log lookup fails
+      if (!log && !operationSucceeded) {
         throw new AppError(
           ErrorCode.LLM_JSON_PARSE_FAILED,
-          log?.errorMessage || `场景步骤 ${input.stage} 未产生有效结构化输出`,
+          `场景步骤 ${input.stage} 未产生有效结构化输出：无日志且操作未执行`,
         )
       }
-      const inputTokens = log.inputTokens ?? Math.ceil((log.prompt || input.prompt).length / 2)
-      const outputTokens = log.outputTokens ?? Math.ceil((log.rawResponse || '').length / 2)
+      if (log && !log.success && !operationSucceeded) {
+        throw new AppError(
+          ErrorCode.LLM_JSON_PARSE_FAILED,
+          log.errorMessage || `场景步骤 ${input.stage} 未产生有效结构化输出`,
+        )
+      }
+      // If operation succeeded, use its result; otherwise try to parse from log
+      const data = operationSucceeded ? operationResult : (log?.parsedResult ? JSON.parse(log.parsedResult) as T : undefined)
+      const inputTokens = log?.inputTokens ?? Math.ceil((log?.prompt || input.prompt).length / 2)
+      const outputTokens = log?.outputTokens ?? Math.ceil((log?.rawResponse || '').length / 2)
       const estimatedCost = calculateCost(
         inputTokens,
         outputTokens,
@@ -282,13 +298,13 @@ export class QualityStepExecutor {
           data: {
             status: QualityStepStatus.PASSED,
             outputJson: data === undefined ? null : JSON.stringify(data),
-            rawResponse: log.rawResponse,
-            modelName: log.modelName,
-            provider: log.provider,
+            rawResponse: log?.rawResponse || null,
+            modelName: log?.modelName || null,
+            provider: log?.provider || null,
             inputTokens,
             outputTokens,
             estimatedCost,
-            durationMs: log.durationMs,
+            durationMs: log?.durationMs || null,
             completedAt,
           },
         }),
@@ -296,7 +312,7 @@ export class QualityStepExecutor {
           where: { id: run.id },
           data: { callCount: { increment: 1 }, heartbeatAt: completedAt },
         }),
-        prisma.aiGenerationLog.update({
+        ...(log ? [prisma.aiGenerationLog.update({
           where: { id: log.id },
           data: {
             qualityRunId: run.id,
@@ -304,7 +320,7 @@ export class QualityStepExecutor {
             inputTokens,
             outputTokens,
           },
-        }),
+        })] : []),
       ])
       return { stepId: step.id, data }
     } catch (error) {
