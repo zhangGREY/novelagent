@@ -6,6 +6,7 @@ import { snapshotService } from '../SnapshotService'
 import { temporalStateService } from '../TemporalStateService'
 import { storyCanonService, ProposedCanonFact } from '../canon/StoryCanonService'
 import { qualityStepExecutor } from './QualityStepExecutor'
+import { promptService } from '../PromptService'
 
 function json(value: unknown) {
   return value === undefined ? undefined : JSON.stringify(value)
@@ -21,6 +22,11 @@ export class UnifiedChapterCommitService {
     content: string
     sourceId: string
   }) {
+    const prompt = promptService.render('quality_memory_extract', {
+      chapterNo: input.chapterNo,
+      title: input.title,
+      content: input.content,
+    })
     const extraction = await qualityStepExecutor.execute<any>({
       runId: input.runId,
       stepType: QualityStepType.MEMORY_EXTRACTION,
@@ -32,11 +38,7 @@ export class UnifiedChapterCommitService {
         title: input.title,
         content: input.content,
       },
-      prompt: JSON.stringify({
-        chapterNo: input.chapterNo,
-        title: input.title,
-        content: input.content,
-      }),
+      prompt,
     })
     const data = extraction.data
     const persisted = await prisma.$transaction(async (tx) => {
@@ -179,6 +181,21 @@ export class UnifiedChapterCommitService {
         })
       }
       if (data.tension) {
+        // Map LLM output field names to Prisma TensionCurvePoint schema fields
+        const t = data.tension as Record<string, unknown>
+        const tensionData = {
+          conflictLevel: typeof t.conflictLevel === 'number' ? t.conflictLevel
+            : typeof t.openingTension === 'number' ? t.openingTension : 0,
+          coolPointLevel: typeof t.coolPointLevel === 'number' ? t.coolPointLevel
+            : typeof t.climaxTension === 'number' ? t.climaxTension : 0,
+          crisisLevel: typeof t.crisisLevel === 'number' ? t.crisisLevel
+            : typeof t.closingTension === 'number' ? t.closingTension : 0,
+          emotionLevel: typeof t.emotionLevel === 'number' ? t.emotionLevel : 0,
+          infoDensity: typeof t.infoDensity === 'number' ? t.infoDensity : 0,
+          hookLevel: typeof t.hookLevel === 'number' ? t.hookLevel : 0,
+          overallTension: typeof t.overallTension === 'number' ? t.overallTension
+            : typeof t.averageTension === 'number' ? t.averageTension : 0,
+        }
         await tx.tensionCurvePoint.upsert({
           where: {
             projectId_chapterNo: {
@@ -186,12 +203,12 @@ export class UnifiedChapterCommitService {
               chapterNo: input.chapterNo,
             },
           },
-          update: { ...data.tension, chapterId: input.chapterId },
+          update: { ...tensionData, chapterId: input.chapterId },
           create: {
             projectId: input.projectId,
             chapterId: input.chapterId,
             chapterNo: input.chapterNo,
-            ...data.tension,
+            ...tensionData,
           },
         })
       }

@@ -214,3 +214,70 @@ promptService.registerTemplate('quality_final_review', `
   ]
 }
 `)
+
+promptService.registerTemplate('quality_memory_extract', `
+你是长篇网文的知识抽取引擎。请从章节正文中抽取结构化知识，用于后续章节的记忆和一致性维护。
+
+【章节号】
+第{{chapterNo}}章
+
+【章节标题】
+{{title}}
+
+【章节正文】
+{{content}}
+
+【抽取要求】
+1. summary：章节摘要，包含关键事件、角色变化、线索和伏笔
+2. events：本章发生的重要事件列表
+3. characterStates：本章结束时各角色的状态
+4. foreshadowing：本章埋下的伏笔
+5. qualityMetrics：本章质量评估指标
+6. tension：本章张力曲线点
+7. canonFacts：本章确立的设定事实（必须与原文一致）
+
+【输出要求】
+只返回 JSON，不要输出任何其他文本：
+{
+  "summary": {
+    "summary": "章节摘要（100-200字）",
+    "keyEvents": ["关键事件1", "关键事件2"],
+    "characterChanges": ["角色变化1", "角色变化2"],
+    "newClues": ["新线索1", "新线索2"],
+    "newForeshadowing": ["新伏笔1", "新伏笔2"],
+    "resolvedForeshadowing": ["已解决伏笔1"],
+    "unresolvedConflicts": ["未解决冲突1"],
+    "nextChapterHint": "下一章提示"
+  },
+  "events": [
+    {"eventType": "PLOT_ADVANCE|CHARACTER|CONFLICT|REVELATION|TWIST", "title": "事件标题", "description": "事件描述", "involvedCharacters": ["角色1"], "location": "地点", "cause": "原因", "consequence": "后果", "importance": 3}
+  ],
+  "characterStates": [
+    {"characterName": "角色名", "location": "当前位置", "physicalStatus": "身体状态", "powerLevel": "修为等级", "currentGoal": "当前目标", "emotionalState": "情绪状态", "relationshipState": [{"target": "对象", "type": "关系类型", "detail": "关系细节"}], "knownSecrets": ["已知秘密"], "injuriesOrLimits": ["伤势或限制"], "recentActions": ["近期行动"]}
+  ],
+  "foreshadowing": [
+    {"content": "伏笔内容", "purpose": "伏笔目的", "relatedCharacters": ["相关角色"], "expectedResolveChapterNo": null, "importance": 3}
+  ],
+  "qualityMetrics": {
+    "overallScore": 80,
+    "coolPointScore": 75,
+    "conflictScore": 80,
+    "rhythmScore": 85,
+    "hookScore": 70,
+    "characterScore": 80,
+    "commercialScore": 78
+  },
+  "tension": {
+    "conflictLevel": 40,
+    "coolPointLevel": 75,
+    "crisisLevel": 60,
+    "emotionLevel": 70,
+    "infoDensity": 50,
+    "hookLevel": 80,
+    "overallTension": 70
+  },
+  "canonFacts": [
+    {"category": "LOCATION|ABILITY|RELATIONSHIP|MOTIVATION|EVENT", "subject": "主体", "predicate": "谓语", "value": "值", "evidence": "原文依据", "chapterNo": {{chapterNo}}}
+  ]
+}
+`)
